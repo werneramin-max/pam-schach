@@ -26,3 +26,7 @@ Bots, Tipps und Analyse rechnet Stockfish.js (GPL-3.0, `site/vendor/stockfish`) 
 ## Aufgaben
 
 `site/tasks.json` stammt aus `dev/make-tasks.mjs`: Schwache Bots spielen gegeneinander, die Engine sucht Stellungen mit genau einem guten Zug.
+
+## Passwort vergessen
+
+Der Link kommt per E-Mail über Supabase. Dafür müssen dort unter Authentication zwei Dinge stimmen: die Site URL (Adresse der veröffentlichten App) und ein eigener SMTP-Zugang. Ohne SMTP verschickt Supabase nur an Mitglieder des Projekts.

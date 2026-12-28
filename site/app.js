@@ -52,7 +52,7 @@ function authView(code) {
     <label>E-Mail<input name="email" type="email" required autocomplete="email"></label>
     <label>Passwort${signup ? " (mindestens 8 Zeichen)" : ""}<input name="password" type="password" required minlength="${signup ? 8 : 1}" autocomplete="${signup ? "new" : "current"}-password"></label>
     <p class="loss" role="alert" id="err"></p><button class="main">${signup ? "Konto erstellen" : "Anmelden"}</button>
-    <p class="small muted" style="margin:1rem 0 0">${signup ? '<a href="#/">Ich habe schon ein Konto</a>' : '<a href="#/start">Ich habe einen Einladungscode</a>'}</p></form>`;
+    <p class="small muted" style="margin:1rem 0 0">${signup ? '<a href="#/">Ich habe schon ein Konto</a>' : '<a href="#/start">Ich habe einen Einladungscode</a><br><a href="#/passwort">Passwort vergessen?</a>'}</p></form>`;
   $("form").onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target)), btn = $("form button"), err = $("#err");
@@ -68,6 +68,35 @@ function authView(code) {
       if (res.error) throw new Error({ invalid_credentials: "E-Mail oder Passwort stimmt nicht.", user_already_exists: "Für diese E-Mail gibt es schon ein Konto.", weak_password: "Das Passwort ist zu schwach.", email_not_confirmed: "Bitte bestätige zuerst den Link in deiner E-Mail." }[res.error.code] ?? "Das hat nicht geklappt. Bitte noch einmal versuchen.");
       if (signup) location.hash = "#/";
     } catch (x) { err.textContent = x.message; } finally { btn.disabled = false; }
+  };
+}
+
+// Schritt 1: Link per E-Mail anfordern. Die Antwort verraet nicht, ob es das Konto gibt.
+function forgotView(problem = "") {
+  view.innerHTML = `<form class="panel auth"><h1>Passwort vergessen</h1><p>Wir schicken dir einen Link, mit dem du ein neues Passwort festlegst.</p>
+    <label>E-Mail<input name="email" type="email" required autocomplete="email"></label>
+    <p class="loss" role="alert" id="err">${esc(problem)}</p><button class="main">Link schicken</button><p class="small muted" style="margin:1rem 0 0"><a href="#/">Zurück zur Anmeldung</a></p></form>`;
+  $("form").onsubmit = async (e) => {
+    e.preventDefault(); const btn = $("form button"), err = $("#err"), email = new FormData(e.target).get("email"); err.textContent = ""; btn.disabled = true;
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    btn.disabled = false; if (!err.isConnected) return;
+    if (error) { err.textContent = { over_email_send_rate_limit: "Gerade wurden zu viele E-Mails verschickt. Versuch es später noch einmal.", email_address_not_authorized: "Der E-Mail-Versand ist noch nicht eingerichtet. Sag dem Betreiber der App Bescheid." }[error.code] ?? "Das hat nicht geklappt. Bitte später noch einmal versuchen."; return; }
+    view.innerHTML = `<div class="panel auth" role="status"><h1>Schau in dein Postfach</h1><p>Wenn es ein Konto mit <b>${esc(email)}</b> gibt, ist der Link unterwegs. Sieh auch im Spam-Ordner nach.</p><a href="#/">Zurück zur Anmeldung</a></div>`;
+  };
+}
+// Schritt 2: Der Link aus der E-Mail hat angemeldet, jetzt fehlt nur das neue Passwort.
+function newPasswordView() {
+  view.innerHTML = `<form class="panel auth"><h1>Neues Passwort</h1><input type="email" autocomplete="username" value="${esc(session.user.email)}" hidden readonly>
+    <label>Neues Passwort (mindestens 8 Zeichen)<input name="a" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label>Noch einmal<input name="b" type="password" required minlength="8" autocomplete="new-password"></label>
+    <p class="loss" role="alert" id="err"></p><button class="main">Passwort speichern</button></form>`;
+  $("form").onsubmit = async (e) => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), btn = $("form button"), err = $("#err");
+    if (f.a !== f.b) { err.textContent = "Die beiden Passwörter sind verschieden."; return; }
+    err.textContent = ""; btn.disabled = true; const { error } = await sb.auth.updateUser({ password: f.a }); btn.disabled = false;
+    if (error) { err.textContent = { same_password: "Das ist dein altes Passwort. Nimm ein anderes.", weak_password: "Das Passwort ist zu schwach." }[error.code] ?? "Das hat nicht geklappt. Fordere bitte einen neuen Link an."; return; }
+    await sb.auth.signOut({ scope: "others" }).catch(() => {}); // andere Geraete muessen sich neu anmelden
+    toast("Dein neues Passwort ist gespeichert."); location.hash = "#/";
   };
 }
 
@@ -438,10 +467,12 @@ async function route() {
   leave(); leave = () => {};
   const [, page = "", arg, mode] = location.hash.split("/");
   nav();
+  if (!session && page === "passwort") return forgotView(arg === "abgelaufen" ? "Der Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an." : "");
   if (!session) return authView(page === "start" ? decodeURIComponent(arg ?? "") : undefined);
   try {
     if (page === "partie" && arg) await gameView(arg);
     else if (page === "duell" && arg) await duelView(arg);
+    else if (page === "neues-passwort") newPasswordView();
     else if (page === "rangliste") await rankView();
     else if (page === "bots") await botsView();
     else if (page === "bot") botView();
@@ -460,9 +491,12 @@ async function route() {
 if (!SUPABASE_URL || !SUPABASE_KEY) {
   nav(); view.innerHTML = '<div class="panel auth"><h1>Noch nicht eingerichtet</h1><p>In <code>config.js</code> fehlen die Supabase-Adresse und der öffentliche Schlüssel.</p></div>';
 } else {
+  const back = new URLSearchParams(location.hash.slice(1)); // Rueckkehr aus der E-Mail
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   session = (await sb.auth.getSession()).data.session;
   sb.auth.onAuthStateChange((_e, s) => { const changed = s?.user.id !== session?.user.id; session = s; if (changed) setTimeout(route, 0); });
+  if (back.get("type") === "recovery" && session) history.replaceState(null, "", "#/neues-passwort");
+  else if (back.has("error") || back.get("type") === "recovery") history.replaceState(null, "", session ? "#/" : "#/passwort/abgelaufen");
   addEventListener("hashchange", route);
   await route();
 }
