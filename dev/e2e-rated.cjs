@@ -23,7 +23,8 @@ const U = "http://localhost:8080/", out = process.argv[3], codes = process.argv[
   for (const [f, a] of [["finish_bot", { p_id: live.id, p_score: 1 }], ["apply_bot_move", { p_id: live.id, p_user: live.id, p_ply: 2, p_san: "d4", p_score: 1 }]]) assert.ok((await rpc(p, f, a)).status >= 401, f);
   await rpc(p, "save_bot_game", { p_id: live.id, p_level: 7, p_color: "w", p_moves: ["e4"], p_score: 1, p_placement: false }); assert.equal((await rpc(p, "bot_status")).data.elo, 800); console.log("ok Schummelversuche abgewiesen");
   // Verbindung faellt aus: Zug wird zurueckgenommen, danach geht es weiter
-  await p.route("**/functions/v1/move", (r) => r.abort()); await mv("d2", "d4"); await p.waitForSelector("text=kam nicht an"); await p.unroute("**/functions/v1/move"); await count(2); await mv("d2", "d4"); await count(4); await p.waitForSelector("text=Du bist am Zug."); console.log("ok Verbindungsabbruch");
+  await p.route("**/functions/v1/move", (r) => r.abort()); await mv("d2", "d4"); await p.waitForSelector("text=kam nicht an"); await p.unroute("**/functions/v1/move"); await count(2);
+  let slow = true; await p.route("**/functions/v1/move", async (r) => { if (slow) { slow = false; await new Promise((x) => setTimeout(x, 3000)); } r.continue(); }); await mv("d2", "d4"); await p.waitForTimeout(2200); assert.equal(await p.locator(".moves button").count(), 3); await count(4); await p.unroute("**/functions/v1/move"); console.log("ok Bot antwortet erst nach dem Speichern"); await p.waitForSelector("text=Du bist am Zug."); console.log("ok Verbindungsabbruch");
   await p.click("[data-act=resign]"); await p.waitForSelector("text=Deine Elo: 764 (−36)"); await p.screenshot({ path: out + "/gewertet-ende.png" }); console.log("ok Aufgeben kostet 36");
   // Sieg durch Schaefermatt, letzter Zug in der App
   const id = (await rpc(p, "start_rated_bot", { p_level: 1, p_color: "w" })).data; let n = 0;

@@ -328,7 +328,8 @@ function botView(g = loadBot()) {
     try {
       if (turn() === me) { before = null; if (g.coach) { const r = await analyse(last(), { depth: 12, movetime: 800, alive: ok }); if (ok()) before = r; } return; }
       const t = Date.now(), m = await botMove(g.level, last(), ok); if (!ok() || !m) return;
-      await new Promise((r) => setTimeout(r, Math.max(0, 600 - (Date.now() - t)))); if (!ok()) return;
+      await new Promise((r) => setTimeout(r, Math.max(0, 600 - (Date.now() - t)))); if (g.rated) await queue; // erst antworten, wenn dein Zug gespeichert ist: Neuladen nimmt nichts zurueck
+      if (!ok()) return;
       if (push({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] })) think();
     } catch (e) { if (ok()) { toast(e.message); $("#status").innerHTML = `<p class="loss">${esc(e.message)}</p>`; } }
   }
