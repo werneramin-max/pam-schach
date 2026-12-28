@@ -49,7 +49,7 @@ function nav() {
   document.body.classList.toggle("in", !!session);
   const pages = [item("#/", cafe ? "Tische" : "Spielen", "p", cafe ? /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell)/ : /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell|laeuft|freunde)/), cafe ? item("#/freunde", "Gästebuch", "n", /^#\/(freunde|laeuft)/) : "",
     item("#/aufgaben", cafe ? "Rätselheft" : "Aufgaben", "b", /^#\/aufgaben/), item("#/lernen", cafe ? "Bücherregal" : "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", cafe ? "Bestenliste" : "Rangliste", "k", /^#\/rangliste/)];
-  $("#nav").innerHTML = `<a class="brand" href="#/"><i aria-hidden="true">${piece("n", "w")}</i>Pam Schach</a><nav aria-label="Hauptmenü">${session ? pages.join("") : ""}</nav>
+  $("#nav").innerHTML = `<a class="brand" href="#/"><img src="logo-192.png" alt="" width="40" height="40">Pam Schach</a><nav aria-label="Hauptmenü">${session ? pages.join("") : ""}</nav>
     <div class="tools">${session ? `<span id="me">${meHtml()}</span>` : ""}<button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? `<button id="set" ${at === "#/einstellungen" ? 'aria-current="page"' : ""}>Einstellungen</button>` : ""}</div>`;
   $("#theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("pam-theme", t); nav(); };
   if (session) $("#set").onclick = () => { location.hash = "#/einstellungen"; };

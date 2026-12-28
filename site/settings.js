@@ -2,6 +2,7 @@ import { SETS, piece, pieceSet, setPieces } from "./pieces.js";
 import { wordy, setWordy } from "./notation.js";
 import { BOARDS, PATTERNS, FRAMES, COMBOS, look, change, alike } from "./look.js";
 import { STYLES, style, setStyle, resetLook } from "./skin.js";
+import { reloadBar, reloadApp } from "./reload.js";
 import { createBoard } from "./board.js";
 import { Chess } from "./vendor/chess.js";
 export const LEGEND = `<table class="legend"><tbody>
@@ -13,7 +14,7 @@ const mini = (set, l, d, tex) => `<span class="mini" ${l ? `style="--sq-l:${l};-
 const START = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3";
 export function settingsView(view, signOut, restyle) {
   const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  view.innerHTML = `<h1>Einstellungen</h1><div class="studio"><div><div class="board" role="group" aria-label="Vorschau-Brett"></div><p class="small muted" style="margin:.6rem 0 0">Zum Ausprobieren: Zieh ruhig mit den Figuren.</p></div><div id="opts"></div></div>`;
+  view.innerHTML = `<h1>Einstellungen</h1>${reloadBar()}<div class="studio"><div><div class="board" role="group" aria-label="Vorschau-Brett"></div><p class="small muted" style="margin:.6rem 0 0">Zum Ausprobieren: Zieh ruhig mit den Figuren.</p></div><div id="opts"></div></div>`;
   let c = new Chess(START), last = { from: "f1", to: "c4" };
   const show = () => board.set({ fen: c.fen(), ...last, white: true, me: c.turn(), movable: true, arrows: c.fen() === START ? [{ from: "g8", to: "f6" }] : [] });
   const board = createBoard(view.querySelector(".board"), (from, to, promotion) => { c.move({ from, to, promotion }); last = { from, to }; if (c.isGameOver()) { c = new Chess(START); last = { from: "f1", to: "c4" }; } show(); });
@@ -35,6 +36,7 @@ export function settingsView(view, signOut, restyle) {
       <button data-act="out">Abmelden</button>`;
   };
   const all = (focus) => { draw(); board.redraw(); if (focus) view.querySelector(focus)?.focus({ preventScroll: true }); };
+  view.querySelector("#reload").onclick = (e) => reloadApp(e.target.parentElement);
   view.onclick = (e) => {
     const d = e.target.closest("#opts button")?.dataset; if (!d) return;
     if (d.skin) { setStyle(d.skin); restyle(); all(`[data-skin=${d.skin}]`); }
