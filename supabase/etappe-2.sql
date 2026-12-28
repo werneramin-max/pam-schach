@@ -1,6 +1,6 @@
 -- Pam Schach, Etappe 2: Partien gegen Bots und Einstufung. Nach schema.sql einmal ausfuehren.
 -- Bot-Partien laufen im Browser. Der Server glaubt das gemeldete Ergebnis, deshalb
--- aendern sie die Elo nie, ausser einmalig durch die zwei Einstufungspartien.
+-- aendern sie die Elo nie, ausser einmalig durch die zwei Einstufungspartien. Gewertete Bot-Partien: etappe-7.sql.
 
 alter table public.profiles add column placed boolean not null default false;
 

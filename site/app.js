@@ -200,7 +200,7 @@ async function duelView(id) {
 
 async function rankView() {
   const [top, h2h] = await forPage(Promise.all([rpc("leaderboard"), rpc("head_to_head")]));
-  view.innerHTML = `<h1>Rangliste</h1><div class="panel scroll"><table><thead><tr><th>Platz</th><th>Name</th><th>Elo</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${top.map((p, i) => `<tr class="${p.me ? "me" : ""}"><td>${p.rated_games ? i + 1 : "–"}</td><td>${esc(p.username)}</td><td>${p.elo}</td><td>${p.wins}</td><td>${p.draws}</td><td>${p.losses}</td></tr>`).join("")}</tbody></table><p class="small muted" style="margin:.75rem 0 0">Hier zählen nur gewertete Partien. Einen Platz gibt es ab der ersten.</p></div>
+  view.innerHTML = `<h1>Rangliste</h1><div class="panel scroll"><table><thead><tr><th>Platz</th><th>Name</th><th>Elo</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${top.map((p, i) => `<tr class="${p.me ? "me" : ""}"><td>${p.rated_games ? i + 1 : "–"}</td><td>${esc(p.username)}</td><td>${p.elo}</td><td>${p.wins}</td><td>${p.draws}</td><td>${p.losses}</td></tr>`).join("")}</tbody></table><p class="small muted" style="margin:.75rem 0 0">Hier zählen nur gewertete Partien, auch die gegen Bots. Einen Platz gibt es ab der ersten.</p></div>
     <h2>Deine Bilanz, alle Partien</h2><div class="panel scroll">${h2h.length ? `<table class="h2h"><thead><tr><th>Gegner</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${h2h.map((r) => `<tr><td>${esc(r.opponent)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td></tr>`).join("")}</tbody></table>` : '<p class="muted" style="margin:0">Noch keine beendete Partie.</p>'}</div>`;
 }
 
@@ -227,57 +227,94 @@ const loadBot = () => { try { return JSON.parse(localStorage.getItem(botKey()));
 const storeBot = (g) => g ? localStorage.setItem(botKey(), JSON.stringify(g)) : localStorage.removeItem(botKey());
 async function botsView() {
   const d = await forPage(rpc("bot_status")), open = loadBot(), done = d.games.filter((g) => g.placement).length;
+  // Gleiche Rechnung wie finish_bot in der Datenbank, nur zur Anzeige
+  const gain = (b, s) => Math.max(100 - d.elo, Math.round((d.rated_games < 10 ? 40 : 20) * (s - 1 / (1 + 10 ** ((b.elo - d.elo) / 400)))));
   view.innerHTML = `<h1>Gegen Bots spielen</h1>
+    ${d.live ? `<section class="panel"><div class="row"><div class="grow"><b>Offene gewertete Partie gegen ${BOTS[d.live.level - 1].name}</b><div class="small muted">Beende sie, bevor du eine neue gewertete Partie startest.</div></div><button class="main" data-live>Weiterspielen</button></div></section>` : ""}
     ${open && !open.over ? `<section class="panel"><div class="row"><div class="grow"><b>Offene Partie gegen ${BOTS[open.level - 1].name}</b><div class="small muted">${open.placement ? "Einstufung. " : ""}Eine neue Partie ersetzt sie.</div></div><button class="main" data-resume>Weiterspielen</button></div></section>` : ""}
     ${d.placed ? "" : `<section class="panel"><h2>Einstufung, Partie ${done + 1} von 2</h2><p>Zwei Partien ohne Coach und Zurücknehmen, danach schätze ich deine Start-Elo. Das ist eine grobe Schätzung, sie kann gut 200 Punkte danebenliegen. ${done ? "Die zweite Partie richtet sich nach deiner ersten." : ""}</p><button class="main" data-place ${open?.placement && !open.over ? "disabled" : ""}>Einstufung starten</button></section>`}
-    <section class="panel"><h2>Übungspartie</h2><div class="two"><label>Deine Farbe<select id="color"><option value="w">Weiß</option><option value="b">Schwarz</option><option value="r">Zufall</option></select></label><label class="check"><input type="checkbox" id="coach" checked> Coach einschalten</label></div>
-      ${BOTS.map((b, i) => `<div class="row"><div class="face" style="--h:${i * 47 + 330}" aria-hidden="true">${piece("pnbrnqk"[i], "w")}</div><div class="grow"><b>${b.name}</b> <span class="muted">etwa ${b.elo}</span><div class="small muted">${b.text}</div></div><button data-level="${i + 1}" aria-label="Gegen ${b.name} spielen">Spielen</button></div>`).join("")}</section>
-    <section class="panel"><h2>Letzte Bot-Partien</h2>${d.games.map((g, i) => `<div class="row"><div class="grow"><b class="${g.score === 1 ? "win" : g.score ? "" : "loss"}">${g.score === 1 ? "Gewonnen" : g.score ? "Remis" : "Verloren"}</b> gegen ${BOTS[g.level - 1].name}<div class="small muted">${new Date(g.created_at).toLocaleDateString("de-DE")}${g.placement ? ", Einstufung" : ""}</div></div><button data-old="${i}">Ansehen</button></div>`).join("") || '<p class="muted">Noch keine Partie.</p>'}</section>`;
+    <section class="panel"><h2>Neue Partie</h2><fieldset class="mode"><legend class="small muted">Art der Partie</legend><label class="check"><input type="radio" name="mode" value="" checked> <span><b>Übungspartie</b><br><span class="small muted">Coach und Zurücknehmen erlaubt, ohne Elo</span></span></label><label class="check"><input type="radio" name="mode" value="rated"> <span><b>Gewertet</b><br><span class="small muted">Zählt für deine Elo, ohne Coach und ohne Zurücknehmen</span></span></label></fieldset><div class="two"><label>Deine Farbe<select id="color"><option value="w">Weiß</option><option value="b">Schwarz</option><option value="r">Zufall</option></select></label><label class="check" id="coachbox"><input type="checkbox" id="coach" checked> Coach einschalten</label></div>
+      ${BOTS.map((b, i) => `<div class="row"><div class="face" style="--h:${i * 47 + 330}" aria-hidden="true">${piece("pnbrnqk"[i], "w")}</div><div class="grow"><b>${b.name}</b> <span class="muted">etwa ${b.elo}</span><div class="small muted">${b.text}</div><div class="small gain" hidden>Sieg${deltaHtml(gain(b, 1))}, Remis${deltaHtml(gain(b, 0.5))}, Niederlage${deltaHtml(gain(b, 0))}</div></div><button data-level="${i + 1}" aria-label="Gegen ${b.name} spielen">Spielen</button></div>`).join("")}</section>
+    <section class="panel"><h2>Letzte Bot-Partien</h2>${d.games.map((g, i) => `<div class="row"><div class="grow"><b class="${g.score === 1 ? "win" : g.score ? "" : "loss"}">${g.score === 1 ? "Gewonnen" : g.score ? "Remis" : "Verloren"}</b> gegen ${BOTS[g.level - 1].name}${deltaHtml(g.delta)}<div class="small muted">${new Date(g.created_at).toLocaleDateString("de-DE")}${g.placement ? ", Einstufung" : g.rated ? ", gewertet" : ""}</div></div><button data-old="${i}">Ansehen</button></div>`).join("") || '<p class="muted">Noch keine Partie.</p>'}</section>`;
   const begin = (level, color, coach, placement) => {
     if (open && !open.over && open.moves.length && !confirm("Die offene Partie wird verworfen. Neue Partie starten?")) return;
     storeBot({ id: crypto.randomUUID(), level, color: color === "r" ? (Math.random() < 0.5 ? "w" : "b") : color, coach, placement, moves: [] }); location.hash = "#/bot";
   };
   view.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const x = b.dataset;
-    if (x.level) begin(+x.level, $("#color").value, $("#coach").checked, false);
+    if ("live" in x) location.hash = "#/bot/gewertet";
+    if (x.level && $("[name=mode]:checked").value) run(b, async () => { await rpc("start_rated_bot", { p_level: +x.level, p_color: $("#color").value }); location.hash = "#/bot/gewertet"; });
+    else if (x.level) begin(+x.level, $("#color").value, $("#coach").checked, false);
     if ("place" in x) begin(d.next, done ? "b" : "w", false, true);
     if ("resume" in x) location.hash = "#/bot";
     if (x.old) { const g = d.games[x.old]; botView({ ...g, over: true, saved: true, text: g.score === 1 ? "Du hast gewonnen" : g.score ? "Remis" : "Du hast verloren" }); } };
-  leave = () => { view.onclick = null; };
+  view.onchange = (e) => { if (e.target.name !== "mode") return; const on = !!e.target.value;
+    $("#coachbox").hidden = on; for (const el of view.querySelectorAll(".gain")) el.hidden = !on; };
+  leave = () => { view.onclick = view.onchange = null; };
 }
 
+// g.rated: Die Partie liegt auf dem Server und jeder Zug geht dorthin. Sonst liegt sie nur in diesem Browser.
 function botView(g = loadBot()) {
   leave();
   if (!g) { location.hash = "#/bots"; return; }
-  const bot = BOTS[g.level - 1], me = g.color, own = !g.saved;
+  const bot = BOTS[g.level - 1], me = g.color, own = !g.saved && !g.rated;
+  let queue = Promise.resolve(), epoch = 0, syncing = false;
   let positions = replay(g.moves), shown = g.moves.length, flipped = false, alive = true, hint = null, turnId = 0, before = null, saving = false, waiting = false, over = null, arrows = null;
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
-    <aside class="panel"><h2>${g.placement ? "Einstufung" : "Übungspartie"}</h2><div id="status" aria-live="polite"></div><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div><div id="analysis"></div></aside></div>`;
+    <aside class="panel"><h2>${g.placement ? "Einstufung" : g.rated ? "Gewertete Partie" : "Übungspartie"}</h2><div id="status" aria-live="polite"></div><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div><div id="analysis"></div></aside></div>`;
   const board = createBoard($(".board"), mine);
   const last = () => positions.at(-1).fen, turn = () => (g.moves.length % 2 ? "b" : "w");
   const talk = (html) => { waiting = false; arrows = null; $("#talk").innerHTML = html ? `<div class="talk">${html}</div>` : ""; };
   const save = () => { if (own) storeBot(g); };
   function draw() {
     const white = (me === "w") !== flipped, names = { [me]: "Du", [me === "w" ? "b" : "w"]: `${bot.name} <span class="muted">etwa ${bot.elo}</span>` };
-    board.set(over ? { ...over, white, me } : { ...positions[shown], white, me, hint, arrows, movable: !g.over && turn() === me && shown === g.moves.length, premove: !g.over && turn() !== me && shown === g.moves.length });
+    board.set(over ? { ...over, white, me } : { ...positions[shown], white, me, hint, arrows, movable: !g.over && !syncing && turn() === me && shown === g.moves.length, premove: !g.over && turn() !== me && shown === g.moves.length });
     $("#top").innerHTML = `<div class="name">${names[white ? "b" : "w"]}</div>`; $("#bottom").innerHTML = `<div class="name">${names[white ? "w" : "b"]}</div>`;
-    $("#status").innerHTML = g.over ? `<p class="result">${esc(g.text)}</p>${g.note ? `<p>${esc(g.note)}</p>` : ""}` : `<p>${turn() === me ? "<b>Du bist am Zug.</b>" : waiting ? "Du entscheidest: zurücknehmen oder weiter?" : `${bot.name} überlegt …`}</p>`;
+    $("#status").innerHTML = g.over ? `<p class="result">${esc(g.text)}</p>${g.note ? `<p>${esc(g.note)}</p>` : ""}` : `<p>${turn() === me && !syncing ? "<b>Du bist am Zug.</b>" : syncing ? "Verbindung wird geprüft …" : waiting ? "Du entscheidest: zurücknehmen oder weiter?" : `${bot.name} überlegt …`}</p>`;
     const acts = g.over ? `<button class="main" data-act="analyse">Partie analysieren</button>${own && !g.saved ? '<button data-act="save">Ergebnis speichern</button>' : ""}<button data-act="bots">Zu den Bots</button>`
-      : `${g.placement ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">Aufgeben</button>`;
+      : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${g.rated && g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
   }
   function push(m) { // m = {from,to,promotion}; true, wenn die Partie weitergeht
     const c = new Chess(); for (const x of g.moves) c.move(x);
-    const x = c.move(m); g.moves.push(x.san); positions.push({ fen: c.fen(), from: x.from, to: x.to }); shown = g.moves.length; hint = null; save();
+    const x = c.move(m); g.moves.push(x.san); positions.push({ fen: c.fen(), from: x.from, to: x.to }); shown = g.moves.length; hint = null; save(); if (g.rated) send(m);
     if (!c.isGameOver()) { draw(); return true; }
     const won = c.isCheckmate(), why = won ? "Schachmatt" : c.isStalemate() ? "Patt" : c.isInsufficientMaterial() ? "zu wenig Material" : c.isThreefoldRepetition() ? "dreimal dieselbe Stellung" : "50-Züge-Regel";
     finish(won ? (x.color === me ? 1 : 0) : 0.5, why); return false;
   }
   async function finish(score, why) {
-    g.over = true; g.score = score; g.text = `${score === 1 ? "Du hast gewonnen" : score ? "Remis" : "Du hast verloren"}: ${why}`; turnId++; hint = null; talk(""); save(); draw(); await upload();
+    g.over = true; g.score = score; g.text = `${score === 1 ? "Du hast gewonnen" : score ? "Remis" : "Du hast verloren"}: ${why}`; turnId++; hint = null; talk(""); save(); if (g.rated && !g.note) g.note = "Deine neue Elo wird berechnet …"; draw(); await upload();
+  }
+  const newElo = (r) => { g.note = `Deine Elo: ${r.elo} (${r.delta < 0 ? "−" : r.delta ? "+" : "±"}${Math.abs(r.delta)})`; if (alive) draw(); };
+  // Zuege gehen nacheinander an den Server. Klappt einer nicht, gilt der Stand des Servers.
+  function send({ from, to, promotion }) {
+    const ply = g.moves.length - 1, mark = epoch;
+    queue = queue.then(async () => {
+      if (mark !== epoch) return;
+      try {
+        const { data, error } = await sb.functions.invoke("move", { body: { bot: g.id, ply, from, to, promotion } });
+        if (error) throw new Error("Der Zug kam nicht an. Die Partie geht vom letzten gespeicherten Stand weiter.");
+        if (data.error) throw new Error(data.error);
+        if (data.over) newElo(data);
+      } catch (e) { epoch++; if (alive) { toast(e.message); await resync(); } }
+    });
+  }
+  async function resync() {
+    syncing = true; turnId++; draw(); let s;
+    while (alive && !s) { try { s = await rpc("bot_status"); } catch { await new Promise((r) => setTimeout(r, 2000)); } }
+    if (!alive) return; syncing = false;
+    if (s.live?.id === g.id) { g.moves = s.live.moves; g.over = false; g.note = ""; positions = replay(g.moves); shown = g.moves.length; hint = null; draw(); think(); return; }
+    const x = s.games.find((y) => y.rated && String(y.moves) === String(g.moves)); // Ergebnis war doch angekommen
+    if (x && g.over) newElo({ elo: s.elo, delta: x.delta }); else { toast("Diese Partie ist schon beendet."); location.hash = "#/bots"; }
+  }
+  async function giveUp() {
+    if (g.moves.length > 1 && !confirm("Partie wirklich aufgeben? Das zählt als Niederlage und kostet Elo.")) return;
+    turnId++; await queue; if (!alive || g.over) return;
+    try { const r = await rpc("resign_bot", { p_id: g.id }); if (!alive) return; if (r.aborted) location.hash = "#/bots"; else { finish(0, "Aufgabe"); newElo(r); } }
+    catch (e) { if (alive) { toast(e.message); await resync(); } }
   }
   async function upload() {
-    if (saving || g.saved || !g.moves.length) return; saving = true;
+    if (saving || g.rated || g.saved || !g.moves.length) return; saving = true;
     try {
       const r = await rpc("save_bot_game", { p_id: g.id, p_level: g.level, p_color: g.color, p_moves: g.moves, p_score: g.score, p_placement: !!g.placement });
       g.saved = true; if (g.placement) g.note = r.placed ? `Einstufung fertig: Du startest mit etwa ${r.elo} Elo.` : "Eine Partie fehlt noch, dann steht deine Start-Elo.";
@@ -331,7 +368,8 @@ function botView(g = loadBot()) {
     if (d.act === "save") run(b, upload);
     if (d.act === "bots") location.hash === "#/bots" ? route() : (location.hash = "#/bots");
     if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive); }
-    if (d.act === "resign") { if (!g.moves.length) { storeBot(null); location.hash = "#/bots"; } else if (confirm("Partie wirklich aufgeben?")) finish(0, "Aufgabe"); } };
+    if (d.act === "resign" && g.rated) run(b, giveUp);
+    else if (d.act === "resign") { if (!g.moves.length) { storeBot(null); location.hash = "#/bots"; } else if (confirm("Partie wirklich aufgeben?")) finish(0, "Aufgabe"); } };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys);
   leave = () => { alive = false; board.destroy(); removeEventListener("keydown", keys); };
@@ -515,6 +553,7 @@ async function route() {
     else if (page === "neues-passwort") newPasswordView();
     else if (page === "rangliste") await rankView();
     else if (page === "bots") await botsView();
+    else if (page === "bot" && arg === "gewertet") botView((await forPage(rpc("bot_status"))).live);
     else if (page === "bot") botView();
     else if (page === "lernen" && arg) lessonView(arg, mode === "ueben");
     else if (page === "lernen") await learnView();

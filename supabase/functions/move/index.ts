@@ -30,7 +30,23 @@ Deno.serve(async (req) => {
     const { data: { user } } = await db.auth.getUser(token);
     if (!user) return reply("Bitte neu anmelden.", 401);
 
-    const { game, ply, from, to, promotion } = await req.json();
+    const { game, bot, ply, from, to, promotion } = await req.json();
+    if (bot) { // gewertete Partie gegen einen Bot: Zuege beider Seiten kommen vom Browser des Spielers
+      const { data: l } = await db.from("bot_live").select("color,moves").eq("id", bot).eq("user_id", user.id).maybeSingle();
+      if (!l) return reply("Die Partie ist schon beendet.");
+      if (l.moves.length !== ply) return reply("Die Stellung hat sich geändert.");
+      const c = new Chess();
+      for (const san of l.moves) c.move(san);
+      let m;
+      try { m = c.move({ from, to, promotion }); } catch { return reply("Dieser Zug ist nicht erlaubt."); }
+      const [end] = outcome(c);
+      const { data, error } = await db.rpc("apply_bot_move", {
+        p_id: bot, p_user: user.id, p_ply: ply, p_san: m.san,
+        p_score: !end ? null : end === "1/2-1/2" ? 0.5 : (end === "1-0") === (l.color === "w") ? 1 : 0,
+      });
+      if (error) throw error;
+      return new Response(JSON.stringify(data), { headers: { ...cors, "Content-Type": "application/json" } });
+    }
     const { data: g } = await db.from("games").select("white,black,moves,status").eq("id", game).maybeSingle();
     if (!g || (g.white !== user.id && g.black !== user.id)) return reply("Partie nicht gefunden.", 404);
     if (g.status !== "active") return reply("Die Partie ist schon beendet.");
