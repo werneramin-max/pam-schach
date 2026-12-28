@@ -1,9 +1,10 @@
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { Chess } from "./vendor/chess.js";
 import { piece } from "./pieces.js";
-import { createBoard } from "./board.js";
+import { createBoard, NAMES } from "./board.js";
 import { analyse } from "./engine.js";
 import { BOTS, botMove } from "./bots.js";
+import { OPENINGS } from "./openings.js";
 import { german, judge, whyGood, analyseGame } from "./coach.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -32,7 +33,7 @@ const link = (hash) => location.href.split("#")[0] + hash;
 function nav() {
   const at = location.hash;
   $("#nav").innerHTML = `<a class="brand" href="#/"><img src="icon-192.png" alt="">Pam Schach</a>
-    <nav aria-label="Hauptmenü">${session ? `<a href="#/" ${/^(#\/)?$/.test(at) ? 'aria-current="page"' : ""}>Spielen</a><a href="#/bots" ${/^#\/bot/.test(at) ? 'aria-current="page"' : ""}>Bots</a><a href="#/rangliste" ${at === "#/rangliste" ? 'aria-current="page"' : ""}>Rangliste</a>` : ""}</nav>
+    <nav aria-label="Hauptmenü">${session ? `<a href="#/" ${/^(#\/)?$/.test(at) ? 'aria-current="page"' : ""}>Spielen</a><a href="#/bots" ${/^#\/bot/.test(at) ? 'aria-current="page"' : ""}>Bots</a><a href="#/lernen" ${/^#\/lernen/.test(at) ? 'aria-current="page"' : ""}>Lernen</a><a href="#/rangliste" ${at === "#/rangliste" ? 'aria-current="page"' : ""}>Rangliste</a>` : ""}</nav>
     <button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? '<button id="out">Abmelden</button>' : ""}`;
   $("#theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("pam-theme", t); nav(); };
   if (session) $("#out").onclick = () => sb.auth.signOut();
@@ -272,6 +273,80 @@ function botView(g = loadBot()) {
   draw(); if (!g.over) think(); else if (own && !g.saved) upload();
 }
 
+// ---------- Lernen ----------
+const findLine = (id) => { for (const o of OPENINGS) { const line = o.lines.find((l) => l.id === id); if (line) return { o, line }; } };
+async function learnView() {
+  const st = await rpc("learn_status"), all = OPENINGS.flatMap((o) => o.lines), due = all.filter((l) => st[l.id]?.due);
+  const label = (s) => !s ? "Neu" : s.box === 0 ? "Noch einmal üben" : s.due ? "Heute wiederholen" : `Sitzt, wieder am ${new Date(s.at).toLocaleDateString("de-DE", { day: "numeric", month: "numeric" })}`;
+  view.innerHTML = `<h1>Eröffnungen lernen</h1>
+    <section class="panel"><p>Lerne eine Variante erst mit Erklärungen, dann aus dem Kopf. Was sitzt, kommt nach 1, 3, 7, 14 und 30 Tagen wieder dran.</p>
+      ${due.length ? `<button class="main" data-to="#/lernen/${due[0].id}/ueben">${due.length === 1 ? "1 Variante" : `${due.length} Varianten`} wiederholen</button>` : '<p class="muted" style="margin:0">Gerade ist nichts zu wiederholen. Such dir etwas Neues aus.</p>'}</section>
+    ${OPENINGS.map((o) => `<section class="panel"><div class="row" style="padding-top:0"><div class="face" style="--h:${o.color === "w" ? 330 : 205}" aria-hidden="true">${piece(o.icon, o.color)}</div><div class="grow"><h2 style="margin:0">${o.name}</h2><div class="small muted">Du spielst ${o.color === "w" ? "Weiß" : "Schwarz"}, ${o.start}. ${o.lines.filter((l) => st[l.id]?.box > 0).length} von ${o.lines.length} sitzen.</div></div></div><p>${o.text}</p>
+      ${o.lines.map((l) => `<div class="row"><div class="grow"><b>${l.name}</b><div class="small muted">${l.text}</div><div class="small ${st[l.id]?.box > 0 && !st[l.id].due ? "win" : ""}">${label(st[l.id])}</div></div><button data-to="#/lernen/${l.id}" aria-label="${l.name} lernen">Lernen</button><button data-to="#/lernen/${l.id}/ueben" aria-label="${l.name} üben">Üben</button></div>`).join("")}</section>`).join("")}`;
+  view.onclick = (e) => { const t = e.target.closest("[data-to]")?.dataset.to; if (t) location.hash = t; };
+  leave = () => { view.onclick = null; };
+}
+
+// Eine Variante durchspielen. drill = aus dem Kopf, sonst mit Erklaerung vor jedem Zug.
+function lessonView(id, drill) {
+  const found = findLine(id); if (!found) { location.hash = "#/lernen"; return; }
+  const { o, line } = found, sans = line.moves.map((m) => m.san), positions = replay(sans), me = o.color;
+  let at = 0, shown = 0, wrong = 0, tries = 0, alive = true, flipped = false, note = "", timer, saved = "";
+  view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
+    <aside class="panel"><h2>${o.name}: ${line.name}</h2><p class="small muted">${drill ? "Aus dem Kopf" : "Mit Erklärung"}</p><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div></aside></div>`;
+  const mineNow = () => at < sans.length && (at % 2 === 0) === (me === "w"), over = () => at === sans.length;
+  const mv = (i) => new Chess(positions[i].fen).move(sans[i]), say = (i) => `<b>${Math.floor(i / 2) + 1}${i % 2 ? "…" : "."} ${esc(german(sans[i]))}</b> ${line.moves[i].text}`;
+  const board = createBoard($(".board"), (from, to, promotion) => {
+    const m = mv(at), x = new Chess(positions[at].fen).move({ from, to, promotion });
+    if (x.san !== m.san) {
+      wrong++; tries++;
+      note = drill ? `<b>Nicht ${esc(german(x.san))}.</b> ${tries > 1 ? `Hier kommt ${esc(german(m.san))}. ${line.moves[at].text}` : `Versuch es noch einmal. Tipp: Es zieht ${m.piece === "q" ? "die" : "der"} ${NAMES[m.piece]}.`}` : `<b>In dieser Variante kommt ${esc(german(m.san))}.</b> ${line.moves[at].text}`;
+      draw(); return;
+    }
+    note = drill ? "" : say(at); step();
+  });
+  function step() {
+    at++; shown = at; tries = 0; draw();
+    if (over()) return done();
+    if (!mineNow()) timer = setTimeout(() => { note = drill ? "" : `${note ? `${note}<br><br>` : ""}${say(at)}`; step(); }, 750);
+  }
+  async function done() {
+    if (!drill) return;
+    try { await rpc("learn_result", { p_line: id, p_ok: wrong === 0 }); saved = wrong ? "" : "Die nächste Wiederholung ist eingeplant."; } catch (e) { saved = "Der Fortschritt konnte nicht gespeichert werden."; }
+    if (alive) draw();
+  }
+  function draw() {
+    const white = (me === "w") !== flipped, live = shown === at, m = live && mineNow() ? mv(at) : null;
+    board.set({ ...positions[shown], white, me, movable: !!m, hint: m && (!drill || tries > 1) ? [m.from, m.to] : null });
+    const names = { [me]: "Du", [me === "w" ? "b" : "w"]: "Gegner" };
+    $("#top").innerHTML = `<div class="name">${names[white ? "b" : "w"]}</div>`; $("#bottom").innerHTML = `<div class="name">${names[white ? "w" : "b"]}</div>`;
+    const ask = m ? (drill ? "<b>Welcher Zug kommt hier?</b>" : `<b>Spiel jetzt ${esc(german(m.san))}.</b> ${line.moves[at].text}`) : "";
+    const end = over() ? `<p class="result">${!drill ? "Geschafft!" : wrong ? `${wrong} Fehler. Probier es gleich noch einmal.` : "Fehlerfrei!"}</p>${saved ? `<p>${saved}</p>` : ""}` : "";
+    const past = !live && shown > 0 ? say(shown - 1) : "", before = tries || (!drill && note) ? note : "";
+    $("#talk").innerHTML = `<div class="talk">${past || [before, tries && !drill ? "" : ask, end].filter(Boolean).join('<div style="height:.6rem"></div>')}</div>`;
+    const acts = over() ? `${drill ? `<button class="${wrong ? "main" : ""}" data-act="again">Noch einmal</button>` : '<button class="main" data-act="drill">Jetzt aus dem Kopf</button>'}${drill && !wrong ? '<button class="main" data-act="next">Weiter</button>' : ""}<button data-act="bot">Gegen Bot weiterspielen</button><button data-act="list">Zur Übersicht</button>` : `${drill ? '<button data-act="learn">Erklärung ansehen</button>' : ""}<button data-act="list">Zur Übersicht</button>`;
+    if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
+    drawMoves(sans.slice(0, at), shown);
+  }
+  const go = (n) => { shown = Math.max(0, Math.min(at, n)); draw(); };
+  $("aside").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if (b.id === "flip") { flipped = !flipped; draw(); }
+    if (d.ply || d.go) go(goTo(d, shown, at));
+    if (d.act === "again") route();
+    if (d.act === "drill") location.hash = `#/lernen/${id}/ueben`;
+    if (d.act === "learn") location.hash = `#/lernen/${id}`;
+    if (d.act === "list") location.hash = "#/lernen";
+    if (d.act === "next") run(b, async () => { const st = await rpc("learn_status"), all = OPENINGS.flatMap((x) => x.lines), n = all.find((l) => st[l.id]?.due); location.hash = n ? `#/lernen/${n.id}/ueben` : "#/lernen"; });
+    if (d.act === "bot") {
+      const open = loadBot(); if (open && !open.over && open.moves.length && !confirm("Deine offene Bot-Partie wird verworfen. Trotzdem weiterspielen?")) return;
+      storeBot({ id: crypto.randomUUID(), level: 3, color: me, coach: true, placement: false, moves: sans }); location.hash = "#/bot";
+    } };
+  const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
+  addEventListener("keydown", keys);
+  leave = () => { alive = false; clearTimeout(timer); board.destroy(); removeEventListener("keydown", keys); };
+  draw(); if (!mineNow()) timer = setTimeout(() => { note = drill ? "" : say(0); step(); }, 750);
+}
+
 // ---------- Partie ----------
 async function gameView(id) {
   let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0;
@@ -364,7 +439,7 @@ async function gameView(id) {
 // ---------- Navigation ----------
 async function route() {
   leave(); leave = () => {};
-  const [, page = "", arg] = location.hash.split("/");
+  const [, page = "", arg, mode] = location.hash.split("/");
   nav();
   if (!session) return authView(page === "start" ? decodeURIComponent(arg ?? "") : undefined);
   try {
@@ -373,6 +448,8 @@ async function route() {
     else if (page === "rangliste") await rankView();
     else if (page === "bots") await botsView();
     else if (page === "bot") botView();
+    else if (page === "lernen" && arg) lessonView(arg, mode === "ueben");
+    else if (page === "lernen") await learnView();
     else homeView();
   } catch (e) { view.innerHTML = `<div class="panel auth"><p class="loss">${esc(e.message)}</p><a href="#/">Zur Startseite</a></div>`; }
 }
