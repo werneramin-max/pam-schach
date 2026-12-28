@@ -1,5 +1,6 @@
 // Aussehen des Bretts: Farben, Muster, Rahmen und Details. Gespeichert auf diesem Geraet.
 export const BOARDS = {
+  petrol: ["Petrol", "#e8efe9", "#4d8585", "glatt"], kaffeehaus: ["Kaffeehaus", "#ecd3a4", "#8d5230", "glatt"],
   pflaume: ["Pflaume", "#f0e4da", "#96677f", "glatt"], marmor: ["Marmor", "#f3f1ed", "#858b93", "marmor"], nero: ["Marmor Nero", "#cfc7ba", "#3b3a42", "marmor"], jade: ["Jade", "#e6f0e6", "#4c8a78", "marmor"],
   rosen: ["Rosenquarz", "#f8e8e8", "#c08492", "marmor"], lapis: ["Lapislazuli", "#dfe5f0", "#41598f", "marmor"], nuss: ["Nussholz", "#e6c79c", "#8a5a36", "holz"], ahorn: ["Ahorn", "#f3dfbd", "#bd8850", "holz"],
   ebenholz: ["Ebenholz", "#c09a72", "#54392b", "holz"], mahagoni: ["Mahagoni", "#e9c4a0", "#7e3527", "holz"], samt: ["Samt", "#e8d9c4", "#7b2a3d", "stoff"], salbei: ["Salbei", "#ecebdd", "#7d9079", "stoff"],

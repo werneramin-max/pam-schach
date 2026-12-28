@@ -6,7 +6,7 @@ const U = "http://localhost:8080/", out = process.argv[3], sql = (q) => execSync
   p.on("pageerror", (e) => errs.push(e.message)); p.on("dialog", (d) => d.accept()); p.setDefaultTimeout(9000);
   await p.goto(U + "#/start/" + process.argv[2]);
   for (const [k, v] of [["username", "Lerni"], ["email", "lerni@t.de"], ["password", "geheim123"]]) await p.fill(`[name=${k}]`, v);
-  await p.click("form button"); await p.waitForSelector("text=800 Elo"); await p.click("nav >> text=Lernen"); await p.waitForSelector("text=0 von 6 sitzen"); await p.screenshot({ path: out + "/lernen.png", fullPage: true });
+  await p.click("form button"); await p.waitForSelector("text=800 Elo"); await p.click("nav >> text=Eröffnungen"); await p.waitForSelector("text=0 von 6 sitzen"); await p.screenshot({ path: out + "/lernen.png", fullPage: true });
   const mv = async (m) => { await p.click(`[data-sq=${m.slice(0, 2)}]`); await p.click(`[data-sq=${m.slice(2)}].to`); };
   const trap = ["e2e4", "g1f3", "f3e5", "d1e2", "e5c6"];
   await p.click("[data-to='#/lernen/it-russisch-falle']"); await p.waitForSelector("text=Spiel jetzt Bauer nach e4");

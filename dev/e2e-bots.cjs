@@ -7,7 +7,7 @@ const U = "http://localhost:8080/", out = process.argv[3];
   await p.goto(U + "#/start/" + process.argv[2]);
   for (const [k, v] of [["username", "Botti"], ["email", "botti@t.de"], ["password", "geheim123"]]) await p.fill(`[name=${k}]`, v);
   await p.click("form button"); await p.waitForSelector("text=800 Elo");
-  await p.click("text=Bots"); await p.waitForSelector("text=Partie 1 von 2"); await p.screenshot({ path: out + "/bots.png", fullPage: true });
+  await p.goto(U + "#/bots"); await p.waitForSelector("text=Partie 1 von 2"); await p.screenshot({ path: out + "/bots.png", fullPage: true });
   const mv = async (f, t) => { await p.waitForSelector("text=Du bist am Zug."); await p.click(`[data-sq=${f}]`); await p.click(`[data-sq=${t}].to`); };
   // Coach: Tipp in zwei Stufen
   await p.click("[data-level='1']"); await p.waitForSelector("[data-act=tip]"); await p.click("[data-act=tip]"); await p.waitForSelector(".sq.hint"); await p.click("[data-act=tip]"); await p.waitForFunction(() => document.querySelectorAll(".sq.hint").length === 2); console.log("ok Tipp:", await p.textContent("#talk"));

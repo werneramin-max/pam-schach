@@ -1,6 +1,8 @@
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { Chess } from "./vendor/chess.js";
 import { piece } from "./pieces.js";
+import { style } from "./skin.js";
+import { homeView } from "./home.js";
 import { createBoard, NAMES } from "./board.js";
 import { analyse } from "./engine.js";
 import { BOTS, botMove } from "./bots.js";
@@ -39,11 +41,16 @@ async function run(btn, fn) {
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast("Kopiert."); } catch { prompt("Zum Kopieren:", text); } }
 const link = (hash) => location.href.split("#")[0] + hash;
 
+let me = null; // Name und Elo in der Leiste
+const setMe = (p) => { me = { id: session?.user.id, name: p.username, elo: p.elo }; const el = $("#me"); if (el) el.innerHTML = meHtml(); };
+const meHtml = () => { const own = me?.id === session.user.id; return `<b>${esc(own ? me.name : session.user.user_metadata?.username ?? "")}</b>${own ? `<span>${me.elo} Elo</span>` : ""}`; };
 function nav() {
-  const at = location.hash;
-  $("#nav").innerHTML = `<a class="brand" href="#/"><img src="icon-192.png" alt="">Pam Schach</a>
-    <nav aria-label="Hauptmenü">${session ? `<a href="#/" ${/^(#\/)?$/.test(at) ? 'aria-current="page"' : ""}>Spielen</a><a href="#/bots" ${/^#\/bot/.test(at) ? 'aria-current="page"' : ""}>Bots</a><a href="#/lernen" ${/^#\/lernen/.test(at) ? 'aria-current="page"' : ""}>Lernen</a><a href="#/aufgaben" ${/^#\/aufgaben/.test(at) ? 'aria-current="page"' : ""}>Aufgaben</a><a href="#/rangliste" ${at === "#/rangliste" ? 'aria-current="page"' : ""}>Rangliste</a>` : ""}</nav>
-    <button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? '<button id="set">Einstellungen</button>' : ""}`;
+  const at = location.hash, cafe = style() === "cafe", item = (href, name, icon, re) => `<a href="${href}" ${re.test(at) ? 'aria-current="page"' : ""}><i aria-hidden="true">${piece(icon, "w")}</i>${name}</a>`;
+  document.body.classList.toggle("in", !!session);
+  const pages = [item("#/", cafe ? "Tische" : "Spielen", "p", cafe ? /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell)/ : /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell|laeuft|freunde)/), cafe ? item("#/freunde", "Gästebuch", "n", /^#\/(freunde|laeuft)/) : "",
+    item("#/aufgaben", cafe ? "Rätselheft" : "Aufgaben", "b", /^#\/aufgaben/), item("#/lernen", cafe ? "Bücherregal" : "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", cafe ? "Bestenliste" : "Rangliste", "k", /^#\/rangliste/)];
+  $("#nav").innerHTML = `<a class="brand" href="#/"><i aria-hidden="true">${piece("n", "w")}</i>${cafe ? "Café Pam" : "Pam"}</a><nav aria-label="Hauptmenü">${session ? pages.join("") : ""}</nav>
+    <div class="tools">${session ? `<span id="me">${meHtml()}</span>` : ""}<button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? `<button id="set" ${at === "#/einstellungen" ? 'aria-current="page"' : ""}>Einstellungen</button>` : ""}</div>`;
   $("#theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("pam-theme", t); nav(); };
   if (session) $("#set").onclick = () => { location.hash = "#/einstellungen"; };
 }
@@ -106,78 +113,10 @@ function newPasswordView() {
 }
 
 // ---------- Startseite ----------
-function homeView() {
-  view.innerHTML = `<div class="home"><div>
-    <div class="panel"><h2>Freunde</h2><div id="friends"></div><form id="add"><label>Spieler hinzufügen<input name="name" required minlength="3" maxlength="20" autocomplete="off" placeholder="Spielername"></label><button>Anfrage schicken</button></form><label class="check" style="margin:1rem 0 0"><input type="checkbox" id="watchable" checked> Freunde dürfen mir beim Spielen zuschauen</label></div>
-    <form class="panel" id="new"><h2>Zum Spielen einladen</h2>
-      <div id="pick" role="group" aria-label="Gegen wen?"></div>
-      <label>Spielername<input name="to" placeholder="leer lassen für einen Link" autocomplete="off" maxlength="20" list="names"></label><datalist id="names"></datalist>
-      <label>Bedenkzeit<select name="time"><option value="5,0">5 Minuten</option><option value="10,0" selected>10 Minuten</option><option value="15,10">15 Minuten + 10 Sekunden pro Zug</option><option value="30,0">30 Minuten</option><option value="">Ohne Zeitlimit</option></select></label>
-      <label>Deine Farbe<select name="color"><option value="r">Zufall</option><option value="w">Weiß</option><option value="b">Schwarz</option></select></label>
-      <label class="check"><input type="checkbox" name="rated"> Gewertet (zählt für die Elo)</label>
-      <button class="main">Einladen</button></form>
-    <div class="panel" id="newbies" hidden><h2>Neue Leute einladen</h2><p class="small muted">Ein Konto gibt es nur mit Code. Jeder Code gilt einmal.</p><div id="codes"></div><button id="code">Code erstellen</button></div><div class="panel" id="ranks" hidden><h2>Ränge</h2><p class="small muted">Lege fest, wer neue Leute einladen darf.</p><button data-nav="#/raenge">Ränge verteilen</button></div>
-    </div><div><h1 id="hello">&nbsp;</h1><div id="lists"><p class="muted">Wird geladen …</p></div></div></div>`;
-  let alive = true, known = null, last = "", timer, ch, pals = [], touched = false;
-  const to = $("[name=to]");
-  $("#watchable").onchange = async (e) => { const on = e.target.checked; e.target.disabled = true; try { await rpc("set_watchable", { p_on: on }); toast(on ? "Freunde können dir jetzt zuschauen." : "Niemand kann dir jetzt zuschauen."); } catch (x) { e.target.checked = !on; toast(x.message); } e.target.disabled = false; };
-  // Freunde als Knoepfe ueber dem Namensfeld, der zuletzt gespielte ist vorausgewaehlt
-  const drawPick = () => { const v = to.value.trim().toLowerCase();
-    $("#pick").innerHTML = pals.length ? `<p class="small muted">Gegen wen?</p><div class="btns">${pals.map((f) => `<button type="button" data-to="${esc(f.username)}" aria-pressed="${f.username.toLowerCase() === v}">${esc(f.username)}</button>`).join("")}<button type="button" data-to="" aria-pressed="${!v}">Per Link</button></div>` : ""; };
-  to.oninput = () => { touched = true; drawPick(); };
-  const addFriend = async (name) => { toast(await rpc("friend_add", { p_name: name }) === "friend" ? `Du bist jetzt mit ${name} befreundet.` : "Anfrage verschickt."); await load(); };
-  $("#add").onsubmit = (e) => { e.preventDefault(); run($("#add button"), async () => { await addFriend(new FormData(e.target).get("name").trim()); e.target.reset(); }); };
-  $("#new").onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target), [m, i] = f.get("time").split(",").map(Number);
-    run($("#new .main"), async () => {
-      const id = await rpc("create_challenge", { p_to: f.get("to"), p_rated: f.has("rated"), p_color: f.get("color"), p_minutes: f.get("time") ? m : null, p_inc: i || 0 });
-      if (f.get("to").trim()) toast("Einladung verschickt."); else await copy(link(`#/duell/${id}`));
-      await load();
-    }); };
-  $("#code").onclick = (e) => run(e.target, async () => { await rpc("create_invite"); await load(); });
-  async function load() {
-    const [d, all, live] = await Promise.all([rpc("home"), rpc("friend_list"), rpc("friends_live")]);
-    if (!alive) return;
-    if (!d.me) { await sb.auth.signOut(); return; }
-    // Wurde gerade eine eigene Einladung angenommen, direkt zur Partie springen.
-    const active = d.games.filter((g) => g.status === "active");
-    const fresh = known && active.find((g) => !known.has(g.id));
-    known = new Set(d.games.map((g) => g.id));
-    if (fresh) { location.hash = `#/partie/${fresh.id}`; return; }
-    const key = JSON.stringify([d, all, live]); if (key === last) return; last = key;
-    if (!$("#watchable").disabled) $("#watchable").checked = live.watchable;
-    pals = all.filter((f) => f.state === "friend"); if (!touched && pals.length) { to.value = pals[0].username; touched = true; }
-    drawPick(); $("#names").innerHTML = pals.map((f) => `<option value="${esc(f.username)}">`).join("");
-    const asks = all.filter((f) => f.state === "asks"), names = new Set([d.me.username, ...all.map((f) => f.username)]);
-    const met = [...new Set(d.games.map((g) => g.opponent))].filter((n) => /^[A-Za-z0-9_-]{3,20}$/.test(n ?? "") && !names.has(n)).slice(0, 3);
-    $("#friends").innerHTML = (all.filter((f) => f.state !== "asks").map((f) => `<div class="row"><div class="grow"><b>${esc(f.username)}</b><div class="small muted">${f.state === "sent" ? "Anfrage verschickt" : `${f.elo} Elo`}</div></div><button data-unfriend="${esc(f.username)}" data-state="${f.state}" aria-label="${f.state === "sent" ? "Anfrage an" : "Freundschaft mit"} ${esc(f.username)} ${f.state === "sent" ? "zurückziehen" : "beenden"}">${f.state === "sent" ? "Zurückziehen" : "Entfernen"}</button></div>`).join("") || '<p class="small muted">Noch keine Freunde. Mit Freunden spielst du, ohne den Namen einzutippen.</p>')
-      + met.map((n) => `<div class="row"><div class="grow"><b>${esc(n)}</b><div class="small muted">Gegen dich gespielt</div></div><button data-friend="${esc(n)}" aria-label="${esc(n)} als Freund hinzufügen">Hinzufügen</button></div>`).join("");
-    $("#hello").innerHTML = `${esc(d.me.username)} <span class="muted">${d.me.elo} Elo</span><span class="rank" title="${RANKS[d.me.rank][2]}">${piece(RANKS[d.me.rank][1], "w")}${RANKS[d.me.rank][0]}</span>`;
-    $("#newbies").hidden = d.me.rank < 1; $("#ranks").hidden = d.me.rank < 2;
-    $("#codes").innerHTML = d.invites.map((c) => `<div class="row"><code class="grow">${esc(c)}</code><button data-copy="#/start/${esc(c)}">Link kopieren</button></div>`).join("");
-    const done = d.games.filter((g) => g.status !== "active");
-    const outcome = (g) => g.result === "*" ? ["Abgebrochen", ""] : g.result === "1/2-1/2" ? ["Remis", ""] : (g.result === "1-0") === (g.my_color === "w") ? ["Gewonnen", "win"] : ["Verloren", "loss"];
-    $("#lists").innerHTML = `
-      ${asks.length ? `<section class="panel"><h2>Freundschaftsanfragen</h2>${asks.map((f) => `<div class="row"><div class="grow"><b>${esc(f.username)}</b> möchte mit dir befreundet sein<div class="small muted">${f.elo} Elo</div></div><button class="main" data-friend="${esc(f.username)}">Annehmen</button><button data-unfriend="${esc(f.username)}" data-state="asks">Ablehnen</button></div>`).join("")}</section>` : ""}
-      ${d.challenges.length ? `<section class="panel"><h2>Offene Einladungen</h2>${d.challenges.map((c) => `<div class="row"><div class="grow">${c.mine ? (c.to_name ? `Du hast ${esc(c.to_name)} eingeladen` : "Einladung per Link") : `<b>${esc(c.from_name)}</b> lädt dich ein`}<div class="small muted">${kind(c)}</div></div>${c.mine ? `${c.to_name ? "" : `<button data-copy="#/duell/${c.id}">Link kopieren</button>`}<button data-close="${c.id}">Zurückziehen</button>` : `<button class="main" data-accept="${c.id}">Annehmen</button><button data-close="${c.id}">Ablehnen</button>`}</div>`).join("")}</section>` : ""}
-      ${live.games.length ? `<section class="panel"><h2>Freunde spielen gerade</h2>${live.games.map((g) => `<div class="row"><div class="grow"><b>${esc(g.name)}</b> gegen ${g.level ? BOTS[g.level - 1].name : `<b>${esc(g.opponent)}</b>`}<div class="small muted">${g.kind === "duel" ? kind(g) : BOT_KIND[g.kind]}, Zug ${Math.floor(g.ply / 2) + 1}</div></div><button class="main" data-watch="${g.id}" aria-label="${esc(g.name)} zuschauen">Zuschauen</button></div>`).join("")}</section>` : ""}
-      <section class="panel"><h2>Laufende Partien</h2>${active.map((g) => `<div class="row"><div class="grow"><b>${esc(g.opponent)}</b><div class="small muted">${(g.ply % 2 === 0) === (g.my_color === "w") ? "Du bist am Zug" : "Gegner am Zug"}. ${kind(g)}</div></div><button class="main" data-open="${g.id}">Weiterspielen</button></div>`).join("") || '<p class="muted">Gerade läuft keine Partie. Lade links jemanden ein.</p>'}</section>
-      <section class="panel"><h2>Letzte Partien</h2>${done.map((g) => { const [t, c] = outcome(g); return `<div class="row"><div class="grow"><b class="${c}">${t}</b> gegen ${esc(g.opponent)}${deltaHtml(g.delta)}<div class="small muted">${new Date(g.created_at).toLocaleDateString("de-DE")}, ${kind(g)}</div></div><button data-open="${g.id}">Nachspielen</button></div>`; }).join("") || '<p class="muted">Hier erscheinen deine beendeten Partien.</p>'}</section>`;
-  }
-  view.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-    if (d.nav) location.hash = d.nav;
-    if (d.open) location.hash = `#/partie/${d.open}`;
-    if (d.watch) location.hash = `#/zuschauen/${d.watch}`;
-    if (d.copy) copy(link(d.copy));
-    if (d.to !== undefined) { to.value = d.to; touched = true; drawPick(); $(`#pick [data-to="${d.to}"]`).focus(); }
-    if (d.friend) run(b, () => addFriend(d.friend));
-    if (d.unfriend && (d.state !== "friend" || confirm(`Freundschaft mit ${d.unfriend} beenden?`))) run(b, async () => { await rpc("friend_remove", { p_name: d.unfriend }); if (to.value === d.unfriend) to.value = ""; await load(); });
-    if (d.close) run(b, async () => { await rpc("close_challenge", { p_id: d.close }); await load(); });
-    if (d.accept) run(b, async () => { location.hash = `#/partie/${await rpc("accept_challenge", { p_id: d.accept })}`; }); };
-  const quiet = () => load().catch((e) => { if (alive && !last) $("#lists").innerHTML = `<p class="loss">${esc(e.message)}</p>`; });
-  quiet(); timer = setInterval(quiet, 5000);
-  ch = sb.channel("home").on("postgres_changes", { event: "*", schema: "public", table: "challenges" }, quiet).on("postgres_changes", { event: "*", schema: "public", table: "friends" }, quiet).on("postgres_changes", { event: "INSERT", schema: "public", table: "games" }, quiet).subscribe();
-  leave = () => { alive = false; clearInterval(timer); view.onclick = null; sb.removeChannel(ch); };
-}
+// Laeuft in home.js. passed meldet Aenderungen an Einladungen, Freunden und Partien.
+const showHome = (tab, wish) => { leave = homeView({ view, rpc, run, toast, copy, link, esc, kind, deltaHtml, RANKS, BOT_KIND, gain, loadBot, setMe, signOut: () => sb.auth.signOut(),
+  startBot: async (level, color, coach, rated) => { if (!rated) return beginBot(level, color, coach, false); await rpc("start_rated_bot", { p_level: level, p_color: color }); location.hash = "#/bot/gewertet"; },
+  passed: (fn) => { const on = (event, table) => [`postgres_changes`, { event, schema: "public", table }, fn], ch = sb.channel("home").on(...on("*", "challenges")).on(...on("*", "friends")).on(...on("INSERT", "games")).subscribe(); return () => sb.removeChannel(ch); } }, tab, wish); };
 
 // ---------- Raenge ----------
 const RANKS = [["Bauer", "p", "Spielen, lernen und Freunde hinzufügen"], ["Springer", "n", "Darf auch neue Leute einladen"], ["Dame", "q", "Darf auch Ränge verteilen: Bauer und Springer"], ["König", "k", "Darf alle anderen Ränge verteilen"]];
@@ -231,26 +170,26 @@ const goTo = (d, shown, len) => d.ply ? +d.ply : d.go === "start" ? 0 : d.go ===
 const botKey = () => `pam-bot-${session.user.id}`;
 const loadBot = () => { try { return JSON.parse(localStorage.getItem(botKey())); } catch { return null; } };
 const storeBot = (g) => g ? localStorage.setItem(botKey(), JSON.stringify(g)) : localStorage.removeItem(botKey());
+// Gleiche Rechnung wie finish_bot in der Datenbank, nur zur Anzeige. d = bot_status
+const gain = (d, b, s) => Math.max(100 - d.elo, Math.round((d.rated_games < 10 ? 40 : 20) * (s - 1 / (1 + 10 ** ((b.elo - d.elo) / 400)))));
+function beginBot(level, color, coach, placement) {
+  const open = loadBot(); if (open && !open.over && open.moves.length && !confirm("Die offene Partie wird verworfen. Neue Partie starten?")) return;
+  storeBot({ id: crypto.randomUUID(), level, color: color === "r" ? (Math.random() < 0.5 ? "w" : "b") : color, coach, placement, moves: [] }); location.hash = "#/bot";
+}
 async function botsView() {
   const d = await forPage(rpc("bot_status")), open = loadBot(), done = d.games.filter((g) => g.placement).length;
-  // Gleiche Rechnung wie finish_bot in der Datenbank, nur zur Anzeige
-  const gain = (b, s) => Math.max(100 - d.elo, Math.round((d.rated_games < 10 ? 40 : 20) * (s - 1 / (1 + 10 ** ((b.elo - d.elo) / 400)))));
   view.innerHTML = `<h1>Gegen Bots spielen</h1>
     ${d.live ? `<section class="panel"><div class="row"><div class="grow"><b>Offene gewertete Partie gegen ${BOTS[d.live.level - 1].name}</b><div class="small muted">Beende sie, bevor du eine neue gewertete Partie startest.</div></div><button class="main" data-live>Weiterspielen</button></div></section>` : ""}
     ${open && !open.over ? `<section class="panel"><div class="row"><div class="grow"><b>Offene Partie gegen ${BOTS[open.level - 1].name}</b><div class="small muted">${open.placement ? "Einstufung. " : ""}Eine neue Partie ersetzt sie.</div></div><button class="main" data-resume>Weiterspielen</button></div></section>` : ""}
     ${d.placed ? "" : `<section class="panel"><h2>Einstufung, Partie ${done + 1} von 2</h2><p>Zwei Partien ohne Coach und Zurücknehmen, danach schätze ich deine Start-Elo. Das ist eine grobe Schätzung, sie kann gut 200 Punkte danebenliegen. ${done ? "Die zweite Partie richtet sich nach deiner ersten." : ""}</p><button class="main" data-place ${open?.placement && !open.over ? "disabled" : ""}>Einstufung starten</button></section>`}
     <section class="panel"><h2>Neue Partie</h2><fieldset class="mode"><legend class="small muted">Art der Partie</legend><label class="check"><input type="radio" name="mode" value="" checked> <span><b>Übungspartie</b><br><span class="small muted">Coach und Zurücknehmen erlaubt, ohne Elo</span></span></label><label class="check"><input type="radio" name="mode" value="rated"> <span><b>Gewertet</b><br><span class="small muted">Zählt für deine Elo, ohne Coach und ohne Zurücknehmen</span></span></label></fieldset><div class="two"><label>Deine Farbe<select id="color"><option value="w">Weiß</option><option value="b">Schwarz</option><option value="r">Zufall</option></select></label><label class="check" id="coachbox"><input type="checkbox" id="coach" checked> Coach einschalten</label></div>
-      ${BOTS.map((b, i) => `<div class="row"><div class="face" style="--h:${i * 47 + 330}" aria-hidden="true">${piece("pnbrnqk"[i], "w")}</div><div class="grow"><b>${b.name}</b> <span class="muted">etwa ${b.elo}</span><div class="small muted">${b.text}</div><div class="small gain" hidden>Sieg${deltaHtml(gain(b, 1))}, Remis${deltaHtml(gain(b, 0.5))}, Niederlage${deltaHtml(gain(b, 0))}</div></div><button data-level="${i + 1}" aria-label="Gegen ${b.name} spielen">Spielen</button></div>`).join("")}</section>
+      ${BOTS.map((b, i) => `<div class="row"><div class="face" style="--h:${i * 47 + 330}" aria-hidden="true">${piece("pnbrnqk"[i], "w")}</div><div class="grow"><b>${b.name}</b> <span class="muted">etwa ${b.elo}</span><div class="small muted">${b.text}</div><div class="small gain" hidden>Sieg${deltaHtml(gain(d, b, 1))}, Remis${deltaHtml(gain(d, b, 0.5))}, Niederlage${deltaHtml(gain(d, b, 0))}</div></div><button data-level="${i + 1}" aria-label="Gegen ${b.name} spielen">Spielen</button></div>`).join("")}</section>
     <section class="panel"><h2>Letzte Bot-Partien</h2>${d.games.map((g, i) => `<div class="row"><div class="grow"><b class="${g.score === 1 ? "win" : g.score ? "" : "loss"}">${g.score === 1 ? "Gewonnen" : g.score ? "Remis" : "Verloren"}</b> gegen ${BOTS[g.level - 1].name}${deltaHtml(g.delta)}<div class="small muted">${new Date(g.created_at).toLocaleDateString("de-DE")}${g.placement ? ", Einstufung" : g.rated ? ", gewertet" : ""}</div></div><button data-old="${i}">Ansehen</button></div>`).join("") || '<p class="muted">Noch keine Partie.</p>'}</section>`;
-  const begin = (level, color, coach, placement) => {
-    if (open && !open.over && open.moves.length && !confirm("Die offene Partie wird verworfen. Neue Partie starten?")) return;
-    storeBot({ id: crypto.randomUUID(), level, color: color === "r" ? (Math.random() < 0.5 ? "w" : "b") : color, coach, placement, moves: [] }); location.hash = "#/bot";
-  };
   view.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const x = b.dataset;
     if ("live" in x) location.hash = "#/bot/gewertet";
     if (x.level && $("[name=mode]:checked").value) run(b, async () => { await rpc("start_rated_bot", { p_level: +x.level, p_color: $("#color").value }); location.hash = "#/bot/gewertet"; });
-    else if (x.level) begin(+x.level, $("#color").value, $("#coach").checked, false);
-    if ("place" in x) begin(d.next, done ? "b" : "w", false, true);
+    else if (x.level) beginBot(+x.level, $("#color").value, $("#coach").checked, false);
+    if ("place" in x) beginBot(d.next, done ? "b" : "w", false, true);
     if ("resume" in x) location.hash = "#/bot";
     if (x.old) { const g = d.games[x.old]; botView({ ...g, over: true, saved: true, text: g.score === 1 ? "Du hast gewonnen" : g.score ? "Remis" : "Du hast verloren" }); } };
   view.onchange = (e) => { if (e.target.name !== "mode") return; const on = !!e.target.value;
@@ -628,14 +567,15 @@ async function route() {
     else if (page === "bot") botView();
     else if (page === "lernen" && arg) lessonView(arg, mode === "ueben");
     else if (page === "lernen") await learnView();
-    else if (page === "einstellungen") leave = settingsView(view, () => sb.auth.signOut());
+    else if (page === "einstellungen") leave = settingsView(view, () => sb.auth.signOut(), nav);
     else if (page === "aufgaben") {
       const ctx = { view, rpc, toast, piece }, here = location.hash;
       view.innerHTML = '<p class="muted">Wird geladen …</p>';
       const end = await (!arg ? tasksView(ctx) : arg.startsWith("e-") ? endgameView(ctx, arg) : taskView(ctx, arg));
       if (location.hash === here) leave = end; else end();
     }
-    else homeView();
+    else if (page === "einladen") showHome("neu", decodeURIComponent(arg ?? ""));
+    else showHome(["laeuft", "freunde"].includes(page) ? page : "neu");
   } catch (e) { if (n === visit) view.innerHTML = `<div class="panel auth"><p class="loss">${esc(e.message)}</p><a href="#/">Zur Startseite</a></div>`; }
 }
 if (!SUPABASE_URL || !SUPABASE_KEY) {

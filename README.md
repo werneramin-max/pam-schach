@@ -36,3 +36,7 @@ Bauer (spielen), Springer (auch einladen), Dame (auch Ränge verteilen), König 
 ## Zuschauen
 
 Nur bestätigte Freunde dürfen zuschauen, bei Duellen müssen beide Spieler es erlauben. Übungs- und Einstufungspartien meldet der Browser über `share_bot`, das dient nur der Anzeige. Siehe `supabase/etappe-8.sql`.
+
+## Zwei Stile
+
+In den Einstellungen wählt man „Brett zuerst“ (`site/brett.css`) oder „Café Pam“ (`site/cafe.css`). Gemeinsames steht in `site/style.css`, die Startseite beider Stile in `site/home.js`, das Umschalten in `site/skin.js`. Test: `node dev/e2e-style.cjs <Code1,Code2> <Bilderordner>`. Die Schriften in `site/fonts` stehen unter der SIL Open Font License.

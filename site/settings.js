@@ -1,6 +1,7 @@
 import { SETS, piece, pieceSet, setPieces } from "./pieces.js";
 import { wordy, setWordy } from "./notation.js";
-import { BOARDS, PATTERNS, FRAMES, COMBOS, look, change, reset, alike } from "./look.js";
+import { BOARDS, PATTERNS, FRAMES, COMBOS, look, change, alike } from "./look.js";
+import { STYLES, style, setStyle, resetLook } from "./skin.js";
 import { createBoard } from "./board.js";
 import { Chess } from "./vendor/chess.js";
 export const LEGEND = `<table class="legend"><tbody>
@@ -10,7 +11,7 @@ export const LEGEND = `<table class="legend"><tbody>
   <tr><td><b>O-O</b></td><td>Kurze Rochade. O-O-O ist die lange.</td></tr><tr><td><b>exd5</b></td><td>Der Bauer von der e-Linie schlägt auf d5.</td></tr></tbody></table>`;
 const mini = (set, l, d, tex) => `<span class="mini" ${l ? `style="--sq-l:${l};--sq-d:${d}"` : ""}>${["kw", "qb", "nw", "bb", "rw", "pb", "nb", "qw"].map((x, i) => `<i class="${(i + (i > 3)) % 2 ? "d" : ""}" ${tex ? `data-tex="${tex}"` : ""}>${set ? piece(x[0], x[1], set) : ""}</i>`).join("")}</span>`;
 const START = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3";
-export function settingsView(view, signOut) {
+export function settingsView(view, signOut, restyle) {
   const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   view.innerHTML = `<h1>Einstellungen</h1><div class="studio"><div><div class="board" role="group" aria-label="Vorschau-Brett"></div><p class="small muted" style="margin:.6rem 0 0">Zum Ausprobieren: Zieh ruhig mit den Figuren.</p></div><div id="opts"></div></div>`;
   let c = new Chess(START), last = { from: "f1", to: "c4" };
@@ -21,6 +22,7 @@ export function settingsView(view, signOut) {
   const warn = () => alike(look.l, look.d) ? "Helle und dunkle Felder sehen fast gleich aus." : look.w && look.b && alike(look.w, look.b) ? "Deine und die gegnerischen Figuren sehen fast gleich aus." : "";
   const draw = () => {
     view.querySelector("#opts").innerHTML = `
+      <section class="panel"><h2>Stil der App</h2><div class="sets skins">${Object.entries(STYLES).map(([id, [n, t]]) => `<button data-skin="${id}" aria-pressed="${id === style()}"><img src="stil-${id}.webp" alt="" width="480" height="300">${n}<br><span class="small muted">${t}</span></button>`).join("")}</div></section>
       <section class="panel"><h2>Fertige Looks</h2><p class="small muted">Alles gilt auf diesem Gerät. Dein Gegner sieht seine eigene Auswahl.</p><div class="sets">${COMBOS.map(([n, set, b, f], i) => `<button data-combo="${i}" aria-pressed="${set === pieceSet() && isBoard(BOARDS[b]) && look.frame === f && !look.w && !look.b}">${mini(set, BOARDS[b][1], BOARDS[b][2], BOARDS[b][3])}${n}</button>`).join("")}</div></section>
       <section class="panel"><h2>Deine Figuren</h2><div class="sets">${Object.entries(SETS).map(([id, s]) => `<button data-set="${id}" aria-pressed="${id === pieceSet()}">${mini(id)}${s.name}</button>`).join("")}</div></section>
       <section class="panel"><h2>Dein Brett</h2><div class="sets">${Object.entries(BOARDS).map(([id, b]) => `<button data-board="${id}" aria-pressed="${isBoard(b)}">${mini("", b[1], b[2], b[3])}${b[0]}</button>`).join("")}</div>
@@ -35,11 +37,12 @@ export function settingsView(view, signOut) {
   const all = (focus) => { draw(); board.redraw(); if (focus) view.querySelector(focus)?.focus({ preventScroll: true }); };
   view.onclick = (e) => {
     const d = e.target.closest("#opts button")?.dataset; if (!d) return;
+    if (d.skin) { setStyle(d.skin); restyle(); all(`[data-skin=${d.skin}]`); }
     if (d.set) { setPieces(d.set); all(`[data-set=${d.set}]`); }
     if (d.board) { const [, l, dk, tex] = BOARDS[d.board]; change({ l, d: dk, tex }); all(`[data-board=${d.board}]`); }
     if (d.combo) { const [, set, b, frame] = COMBOS[d.combo], [, l, dk, tex] = BOARDS[b]; setPieces(set); change({ l, d: dk, tex, frame, w: null, b: null }); all(`[data-combo="${d.combo}"]`); }
     if (d.act === "own") { change({ w: null, b: null }); all("[data-color=w]"); }
-    if (d.act === "reset") { reset(); setPieces("palast"); all("[data-act=reset]"); }
+    if (d.act === "reset") { resetLook(); setPieces("palast"); all("[data-act=reset]"); }
     if (d.act === "out") signOut();
   };
   view.oninput = (e) => { const d = e.target.dataset, v = e.target.value; // sofort in der Vorschau

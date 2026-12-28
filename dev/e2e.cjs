@@ -14,12 +14,12 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   const bad = await user("Falsch", "NOPE"); await bad.waitForSelector("text=ungültig"); console.log("ok falscher Code abgelehnt");
   const a = await user("Anna", process.argv[2]); await a.waitForSelector("text=800 Elo");
   if (sql("select rank from profiles where username='Anna'") === "0") sql("update profiles set rank=1 where username='Anna'");
-  await a.click("#code"); const code = await a.textContent("#codes code");
+  await a.goto(U + "#/freunde"); await a.click("#code"); const code = await a.textContent("#codes code");
   const b = await user("Ben", code); await b.waitForSelector("text=800 Elo"); console.log("ok zwei Konten");
   const again = await user("Carl", code); await again.waitForSelector("text=schon benutzt"); console.log("ok Code nur einmal");
   const start = async (time = "10,0") => {
     await a.goto(U + "#/"); await b.goto(U + "#/"); await a.waitForSelector("#hello:has-text('Anna')");
-    await a.fill("[name=to]", "ben"); await a.selectOption("[name=color]", "w"); await a.selectOption("[name=time]", time); await a.check("[name=rated]"); await a.click("#new .main");
+    await a.fill("[name=to]", "ben"); await a.check("[name=color][value=w]"); await a.check(`[name=time][value="${time}"]`); await a.check("[name=rated][value='1']"); await a.click("#new .main");
     await b.click("[data-accept]"); await b.waitForSelector(".board .sq"); await a.waitForSelector(".board .sq", { timeout: 9000 });
   };
   const mv = async (p, f, t) => { await p.waitForSelector("text=Du bist am Zug."); await p.click(`[data-sq=${f}]`); await p.click(`[data-sq=${t}].to`); await p.waitForSelector("text=Dein Gegner ist am Zug.", { timeout: 3000 }).catch(() => {}); };
@@ -61,7 +61,7 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   // Einladung per Link
   await a.goto(U + "#/"); await a.waitForSelector("#hello:has-text('Anna')"); await a.click("#new .main"); await a.waitForSelector("text=Einladung per Link");
   const id = sql("select id from challenges where status='open'"); await b.goto(U + "#/duell/" + id); await b.click("text=Partie starten"); await b.waitForSelector(".board .sq"); await b.click("text=Abbrechen"); await b.waitForSelector("text=Partie abgebrochen"); console.log("ok Einladung per Link, Abbruch");
-  await a.goto(U + "#/"); await a.waitForSelector("text=Letzte Partien"); await a.waitForTimeout(500); await a.click("#theme"); await a.screenshot({ path: out + "/start-hell.png" });
+  await a.goto(U + "#/laeuft"); await a.waitForSelector("text=Letzte Partien"); await a.waitForTimeout(500); await a.click("#theme"); await a.screenshot({ path: out + "/start-hell.png" });
   await a.goto(U + "#/rangliste"); await a.waitForSelector("tr.me"); await a.screenshot({ path: out + "/rang.png" });
   const m = await br.newContext({ viewport: { width: 390, height: 844 }, storageState: await b.context().storageState() }), mp = await m.newPage(); await mp.goto(U + "#/partie/" + sql("select id from games order by created_at limit 1")); await mp.waitForSelector(".result"); await mp.screenshot({ path: out + "/handy.png" });
   assert.equal(await mp.evaluate(() => document.documentElement.scrollWidth), 390);
