@@ -24,5 +24,5 @@ http.createServer(async (req, res) => {
   if (u.pathname === "/config.js") { res.writeHead(200, { "content-type": "text/javascript" }); return res.end(`export const SUPABASE_URL=location.origin,SUPABASE_KEY="${anon}"`); }
   const f = path.join(site, u.pathname === "/" ? "index.html" : path.normalize(u.pathname));
   if (!f.startsWith(site) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { "content-type": { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png" }[path.extname(f)] ?? "application/json" }); fs.createReadStream(f).pipe(res);
+  res.writeHead(200, { "content-type": { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".wasm": "application/wasm" }[path.extname(f)] ?? "application/json" }); fs.createReadStream(f).pipe(res);
 }).listen(PORT, () => console.log("http://localhost:" + PORT));

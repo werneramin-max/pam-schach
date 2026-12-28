@@ -43,7 +43,7 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   assert.deepEqual(cheat, { illegal: "Dieser Zug ist nicht erlaubt.", table: "42501", elo: "42501", apply: "42501", finish: "42501" }); console.log("ok Schummelversuche abgelehnt");
   await mv(b, "g8", "f6"); await mv(a, "h5", "f7");
   await a.waitForSelector("text=Du hast gewonnen: Schachmatt"); await b.waitForSelector("text=Du hast verloren: Schachmatt");
-  assert.equal(sql("select string_agg(username||elo,',' order by username) from profiles"), "Anna820,Ben780"); console.log("ok Matt und Elo 820/780");
+  assert.equal(sql("select string_agg(username||elo,',' order by username) from profiles where username in ('Anna','Ben')"), "Anna820,Ben780"); console.log("ok Matt und Elo 820/780");
   await start("5,0"); await mv(a, "e2", "e4"); await mv(b, "e7", "e5"); await a.waitForSelector("text=Du bist am Zug.");
   sql("update games set white_ms=1500 where status='active'"); await a.waitForSelector("text=Du hast verloren: Zeit abgelaufen", { timeout: 15000 }); await b.waitForSelector("text=Du hast gewonnen: Zeit"); console.log("ok Zeitablauf");
   await start(""); await mv(a, "e2", "e4"); await mv(b, "e7", "e5"); await a.click("text=Remis anbieten"); await b.click("text=Remis annehmen"); await a.waitForSelector("text=Remis: Einigung"); console.log("ok Remis, ohne Zeitlimit");
