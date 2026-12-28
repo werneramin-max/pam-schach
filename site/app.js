@@ -17,6 +17,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const REASONS = { checkmate: "Schachmatt", stalemate: "Patt", material: "zu wenig Material", repetition: "dreimal dieselbe Stellung", fifty: "50-Züge-Regel", resign: "Aufgabe", agreed: "Einigung", timeout: "Zeit abgelaufen", aborted: "abgebrochen" };
 const timeText = (g) => g.base_ms ? `${g.base_ms / 60000}+${g.inc_ms / 1000}` : "ohne Zeitlimit";
 const deltaHtml = (d) => d == null ? "" : ` <span class="${d < 0 ? "loss" : d ? "win" : "muted"}">${d < 0 ? "−" : d ? "+" : "±"}${Math.abs(d)}</span>`;
+const BOT_KIND = { rated: "Gewertet gegen einen Bot", placement: "Einstufung", practice: "Übungspartie" };
 const kind = (g) => `${g.rated ? "Gewertet" : "Freundschaftsspiel"}, ${timeText(g)}`;
 
 let sb, session = null, leave = () => {}, toastTimer, visit = 0;
@@ -106,7 +107,7 @@ function newPasswordView() {
 // ---------- Startseite ----------
 function homeView() {
   view.innerHTML = `<div class="home"><div>
-    <div class="panel"><h2>Freunde</h2><div id="friends"></div><form id="add"><label>Spieler hinzufügen<input name="name" required minlength="3" maxlength="20" autocomplete="off" placeholder="Spielername"></label><button>Anfrage schicken</button></form></div>
+    <div class="panel"><h2>Freunde</h2><div id="friends"></div><form id="add"><label>Spieler hinzufügen<input name="name" required minlength="3" maxlength="20" autocomplete="off" placeholder="Spielername"></label><button>Anfrage schicken</button></form><label class="check" style="margin:1rem 0 0"><input type="checkbox" id="watchable" checked> Freunde dürfen mir beim Spielen zuschauen</label></div>
     <form class="panel" id="new"><h2>Zum Spielen einladen</h2>
       <div id="pick" role="group" aria-label="Gegen wen?"></div>
       <label>Spielername<input name="to" placeholder="leer lassen für einen Link" autocomplete="off" maxlength="20" list="names"></label><datalist id="names"></datalist>
@@ -118,6 +119,7 @@ function homeView() {
     </div><div><h1 id="hello">&nbsp;</h1><div id="lists"><p class="muted">Wird geladen …</p></div></div></div>`;
   let alive = true, known = null, last = "", timer, ch, pals = [], touched = false;
   const to = $("[name=to]");
+  $("#watchable").onchange = async (e) => { const on = e.target.checked; e.target.disabled = true; try { await rpc("set_watchable", { p_on: on }); toast(on ? "Freunde können dir jetzt zuschauen." : "Niemand kann dir jetzt zuschauen."); } catch (x) { e.target.checked = !on; toast(x.message); } e.target.disabled = false; };
   // Freunde als Knoepfe ueber dem Namensfeld, der zuletzt gespielte ist vorausgewaehlt
   const drawPick = () => { const v = to.value.trim().toLowerCase();
     $("#pick").innerHTML = pals.length ? `<p class="small muted">Gegen wen?</p><div class="btns">${pals.map((f) => `<button type="button" data-to="${esc(f.username)}" aria-pressed="${f.username.toLowerCase() === v}">${esc(f.username)}</button>`).join("")}<button type="button" data-to="" aria-pressed="${!v}">Per Link</button></div>` : ""; };
@@ -132,7 +134,7 @@ function homeView() {
     }); };
   $("#code").onclick = (e) => run(e.target, async () => { await rpc("create_invite"); await load(); });
   async function load() {
-    const [d, all] = await Promise.all([rpc("home"), rpc("friend_list")]);
+    const [d, all, live] = await Promise.all([rpc("home"), rpc("friend_list"), rpc("friends_live")]);
     if (!alive) return;
     if (!d.me) { await sb.auth.signOut(); return; }
     // Wurde gerade eine eigene Einladung angenommen, direkt zur Partie springen.
@@ -140,7 +142,8 @@ function homeView() {
     const fresh = known && active.find((g) => !known.has(g.id));
     known = new Set(d.games.map((g) => g.id));
     if (fresh) { location.hash = `#/partie/${fresh.id}`; return; }
-    const key = JSON.stringify([d, all]); if (key === last) return; last = key;
+    const key = JSON.stringify([d, all, live]); if (key === last) return; last = key;
+    if (!$("#watchable").disabled) $("#watchable").checked = live.watchable;
     pals = all.filter((f) => f.state === "friend"); if (!touched && pals.length) { to.value = pals[0].username; touched = true; }
     drawPick(); $("#names").innerHTML = pals.map((f) => `<option value="${esc(f.username)}">`).join("");
     const asks = all.filter((f) => f.state === "asks"), names = new Set([d.me.username, ...all.map((f) => f.username)]);
@@ -155,12 +158,14 @@ function homeView() {
     $("#lists").innerHTML = `
       ${asks.length ? `<section class="panel"><h2>Freundschaftsanfragen</h2>${asks.map((f) => `<div class="row"><div class="grow"><b>${esc(f.username)}</b> möchte mit dir befreundet sein<div class="small muted">${f.elo} Elo</div></div><button class="main" data-friend="${esc(f.username)}">Annehmen</button><button data-unfriend="${esc(f.username)}" data-state="asks">Ablehnen</button></div>`).join("")}</section>` : ""}
       ${d.challenges.length ? `<section class="panel"><h2>Offene Einladungen</h2>${d.challenges.map((c) => `<div class="row"><div class="grow">${c.mine ? (c.to_name ? `Du hast ${esc(c.to_name)} eingeladen` : "Einladung per Link") : `<b>${esc(c.from_name)}</b> lädt dich ein`}<div class="small muted">${kind(c)}</div></div>${c.mine ? `${c.to_name ? "" : `<button data-copy="#/duell/${c.id}">Link kopieren</button>`}<button data-close="${c.id}">Zurückziehen</button>` : `<button class="main" data-accept="${c.id}">Annehmen</button><button data-close="${c.id}">Ablehnen</button>`}</div>`).join("")}</section>` : ""}
+      ${live.games.length ? `<section class="panel"><h2>Freunde spielen gerade</h2>${live.games.map((g) => `<div class="row"><div class="grow"><b>${esc(g.name)}</b> gegen ${g.level ? BOTS[g.level - 1].name : `<b>${esc(g.opponent)}</b>`}<div class="small muted">${g.kind === "duel" ? kind(g) : BOT_KIND[g.kind]}, Zug ${Math.floor(g.ply / 2) + 1}</div></div><button class="main" data-watch="${g.id}" aria-label="${esc(g.name)} zuschauen">Zuschauen</button></div>`).join("")}</section>` : ""}
       <section class="panel"><h2>Laufende Partien</h2>${active.map((g) => `<div class="row"><div class="grow"><b>${esc(g.opponent)}</b><div class="small muted">${(g.ply % 2 === 0) === (g.my_color === "w") ? "Du bist am Zug" : "Gegner am Zug"}. ${kind(g)}</div></div><button class="main" data-open="${g.id}">Weiterspielen</button></div>`).join("") || '<p class="muted">Gerade läuft keine Partie. Lade links jemanden ein.</p>'}</section>
       <section class="panel"><h2>Letzte Partien</h2>${done.map((g) => { const [t, c] = outcome(g); return `<div class="row"><div class="grow"><b class="${c}">${t}</b> gegen ${esc(g.opponent)}${deltaHtml(g.delta)}<div class="small muted">${new Date(g.created_at).toLocaleDateString("de-DE")}, ${kind(g)}</div></div><button data-open="${g.id}">Nachspielen</button></div>`; }).join("") || '<p class="muted">Hier erscheinen deine beendeten Partien.</p>'}</section>`;
   }
   view.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
     if (d.nav) location.hash = d.nav;
     if (d.open) location.hash = `#/partie/${d.open}`;
+    if (d.watch) location.hash = `#/zuschauen/${d.watch}`;
     if (d.copy) copy(link(d.copy));
     if (d.to !== undefined) { to.value = d.to; touched = true; drawPick(); $(`#pick [data-to="${d.to}"]`).focus(); }
     if (d.friend) run(b, () => addFriend(d.friend));
@@ -264,7 +269,14 @@ function botView(g = loadBot()) {
   const board = createBoard($(".board"), mine);
   const last = () => positions.at(-1).fen, turn = () => (g.moves.length % 2 ? "b" : "w");
   const talk = (html) => { waiting = false; arrows = null; $("#talk").innerHTML = html ? `<div class="talk">${html}</div>` : ""; };
-  const save = () => { if (own) storeBot(g); };
+  const save = () => { if (own) { storeBot(g); share(); } };
+  // Uebungs- und Einstufungspartien fuer zuschauende Freunde melden, immer nur den neuesten Stand. Fehler stoeren die Partie nicht.
+  let sharing = false, again = false;
+  async function share() {
+    if (sharing) { again = true; return; } sharing = true;
+    do { again = false; await rpc("share_bot", { p_id: g.id, p_level: g.level, p_color: g.color, p_moves: g.moves, p_placement: !!g.placement, p_score: g.over ? g.score : null }).catch(() => {}); } while (again);
+    sharing = false;
+  }
   function draw() {
     const white = (me === "w") !== flipped, names = { [me]: "Du", [me === "w" ? "b" : "w"]: `${bot.name} <span class="muted">etwa ${bot.elo}</span>` };
     board.set(over ? { ...over, white, me } : { ...positions[shown], white, me, hint, arrows, movable: !g.over && !syncing && turn() === me && shown === g.moves.length, premove: !g.over && turn() !== me && shown === g.moves.length });
@@ -374,7 +386,7 @@ function botView(g = loadBot()) {
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys);
   leave = () => { alive = false; board.destroy(); removeEventListener("keydown", keys); };
-  draw(); if (!g.over) think(); else if (own && !g.saved) upload();
+  draw(); if (own && !g.over && g.moves.length) share(); if (!g.over) think(); else if (own && !g.saved) upload();
 }
 
 // ---------- Lernen ----------
@@ -540,6 +552,57 @@ async function gameView(id) {
   await refresh();
 }
 
+// ---------- Zuschauen ----------
+async function watchView(id) {
+  let g = null, positions = [{ fen: new Chess().fen() }], shown = 0, flipped = false, alive = true, busy = false, offset = 0, note = "", timer;
+  view.innerHTML = '<p class="muted">Wird geladen …</p>';
+  const gone = () => { view.innerHTML = '<div class="panel auth"><h1>Partie nicht verfügbar</h1><p>Die Partie ist vorbei, oder du darfst hier nicht zuschauen.</p><a href="#/">Zur Startseite</a></div>'; };
+  const first = await forPage(rpc("watch_game", { p_id: id })); if (!first) return gone();
+  view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
+    <aside class="panel"><h2>Du schaust zu</h2><p class="small muted" id="info"></p><div id="status" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns"><button data-act="home">Zur Startseite</button></div></aside></div>`;
+  const board = createBoard($(".board"), () => {}), turn = () => (g.moves.length % 2 ? "b" : "w"), duel = () => g.kind === "duel";
+  const name = (c) => duel() ? g[c === "w" ? "white_name" : "black_name"] : c === g.friend ? g.name : BOTS[g.level - 1].name;
+  const elo = (c) => duel() ? g[c === "w" ? "white_elo" : "black_elo"] : c === g.friend ? g.elo : `etwa ${BOTS[g.level - 1].elo}`;
+  function ending() {
+    const win = duel() ? { "1-0": "w", "0-1": "b" }[g.result] : g.score === 0.5 ? null : g.score ? g.friend : g.friend === "w" ? "b" : "w", why = duel() ? `: ${REASONS[g.reason] ?? ""}` : "";
+    return duel() && g.result === "*" ? "Partie abgebrochen" : win ? `${name(win)} hat gewonnen${why}` : `Remis${why}`;
+  }
+  function accept(n) {
+    const live = !g || shown === g.moves.length, same = g && String(g.moves) === String(n.moves);
+    const next = same ? positions : replay(n.moves); g = n; positions = next; if (n.now) offset = Date.parse(n.now) - Date.now();
+    shown = live ? g.moves.length : Math.min(shown, g.moves.length); draw();
+  }
+  function draw() {
+    const white = (g.friend === "w") !== flipped, who = (c) => `<div class="name">${esc(name(c))} <span class="muted">${elo(c)}</span></div>${g.base_ms ? `<div class="clock" data-c="${c}"></div>` : ""}`;
+    board.set({ ...positions[shown], white, me: null, movable: false });
+    $("#top").innerHTML = who(white ? "b" : "w"); $("#bottom").innerHTML = who(white ? "w" : "b");
+    $("#info").textContent = duel() ? kind(g) : BOT_KIND[g.kind];
+    const text = note ? `<p>${note}</p>` : g.over ? `<p class="result">${esc(ending())}</p>` : `<p><b>${esc(name(turn()))}</b> ist am Zug.</p>`; if ($("#status").innerHTML !== text) $("#status").innerHTML = text;
+    drawMoves(g.moves, shown); tick();
+  }
+  function tick() {
+    for (const el of g.base_ms ? view.querySelectorAll(".clock") : []) {
+      const c = el.dataset.c, on = !g.over && turn() === c; let ms = c === "w" ? g.white_ms : g.black_ms;
+      if (on && g.turn_started_at) ms -= Math.max(0, Date.now() + offset - Date.parse(g.turn_started_at));
+      const s = Math.ceil(Math.max(0, ms) / 1000); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; el.classList.toggle("on", on); el.classList.toggle("low", ms < 20000);
+    }
+  }
+  async function refresh() {
+    if (busy || g.over || note || document.hidden) return; busy = true;
+    try { const n = await rpc("watch_game", { p_id: id }); if (alive) { if (n) accept(n); else { note = "Hier geht es nicht weiter. Vielleicht läuft schon eine neue Partie, dann findest du sie auf der Startseite."; draw(); } } } catch { /* naechster Versuch gleich */ }
+    busy = false;
+  }
+  const go = (n) => { shown = Math.max(0, Math.min(g.moves.length, n)); draw(); };
+  $("aside").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if (b.id === "flip") { flipped = !flipped; draw(); }
+    if (d.ply || d.go) go(goTo(d, shown, g.moves.length));
+    if (d.act === "home") location.hash = "#/"; };
+  const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
+  addEventListener("keydown", keys); timer = setInterval(refresh, 1500); const clock = setInterval(tick, 250);
+  leave = () => { alive = false; clearInterval(timer); clearInterval(clock); board.destroy(); removeEventListener("keydown", keys); };
+  accept(first);
+}
+
 // ---------- Navigation ----------
 async function route() {
   const n = ++visit; leave(); leave = () => {};
@@ -549,6 +612,7 @@ async function route() {
   if (!session) return authView(page === "start" ? decodeURIComponent(arg ?? "") : undefined);
   try {
     if (page === "partie" && arg) await gameView(arg);
+    else if (page === "zuschauen" && arg) await watchView(arg);
     else if (page === "duell" && arg) await duelView(arg);
     else if (page === "raenge") await ranksView();
     else if (page === "neues-passwort") newPasswordView();
