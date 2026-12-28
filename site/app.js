@@ -19,7 +19,10 @@ const timeText = (g) => g.base_ms ? `${g.base_ms / 60000}+${g.inc_ms / 1000}` : 
 const deltaHtml = (d) => d == null ? "" : ` <span class="${d < 0 ? "loss" : d ? "win" : "muted"}">${d < 0 ? "−" : d ? "+" : "±"}${Math.abs(d)}</span>`;
 const kind = (g) => `${g.rated ? "Gewertet" : "Freundschaftsspiel"}, ${timeText(g)}`;
 
-let sb, session = null, leave = () => {}, toastTimer;
+let sb, session = null, leave = () => {}, toastTimer, visit = 0;
+// Laedt Daten fuer eine Seite. Ist man inzwischen woanders, bricht die alte Seite ab, statt die neue zu ueberschreiben.
+const STALE = new Error("verlassen");
+const forPage = async (data) => { const n = visit, d = await data.catch((e) => { throw n === visit ? e : STALE; }); if (n !== visit) throw STALE; return d; };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 4500); };
 async function rpc(name, args) {
   const { data, error } = await sb.rpc(name, args);
@@ -103,6 +106,7 @@ function newPasswordView() {
 // ---------- Startseite ----------
 function homeView() {
   view.innerHTML = `<div class="home"><div>
+    <div class="panel"><h2>Freunde</h2><div id="friends"></div><form id="add"><label>Spieler hinzufügen<input name="name" required minlength="3" maxlength="20" autocomplete="off" placeholder="Spielername"></label><button>Anfrage schicken</button></form></div>
     <form class="panel" id="new"><h2>Zum Spielen einladen</h2>
       <div id="pick" role="group" aria-label="Gegen wen?"></div>
       <label>Spielername<input name="to" placeholder="leer lassen für einen Link" autocomplete="off" maxlength="20" list="names"></label><datalist id="names"></datalist>
@@ -110,8 +114,7 @@ function homeView() {
       <label>Deine Farbe<select name="color"><option value="r">Zufall</option><option value="w">Weiß</option><option value="b">Schwarz</option></select></label>
       <label class="check"><input type="checkbox" name="rated"> Gewertet (zählt für die Elo)</label>
       <button class="main">Einladen</button></form>
-    <div class="panel"><h2>Freunde</h2><div id="friends"></div><form id="add"><label>Spieler hinzufügen<input name="name" required minlength="3" maxlength="20" autocomplete="off" placeholder="Spielername"></label><button>Anfrage schicken</button></form></div>
-    <div class="panel"><h2>Neue Leute einladen</h2><p class="small muted">Ein Konto gibt es nur mit Code. Jeder Code gilt einmal.</p><div id="codes"></div><button id="code">Code erstellen</button></div>
+    <div class="panel" id="newbies" hidden><h2>Neue Leute einladen</h2><p class="small muted">Ein Konto gibt es nur mit Code. Jeder Code gilt einmal.</p><div id="codes"></div><button id="code">Code erstellen</button></div><div class="panel" id="ranks" hidden><h2>Ränge</h2><p class="small muted">Lege fest, wer neue Leute einladen darf.</p><button data-nav="#/raenge">Ränge verteilen</button></div>
     </div><div><h1 id="hello">&nbsp;</h1><div id="lists"><p class="muted">Wird geladen …</p></div></div></div>`;
   let alive = true, known = null, last = "", timer, ch, pals = [], touched = false;
   const to = $("[name=to]");
@@ -144,7 +147,8 @@ function homeView() {
     const met = [...new Set(d.games.map((g) => g.opponent))].filter((n) => /^[A-Za-z0-9_-]{3,20}$/.test(n ?? "") && !names.has(n)).slice(0, 3);
     $("#friends").innerHTML = (all.filter((f) => f.state !== "asks").map((f) => `<div class="row"><div class="grow"><b>${esc(f.username)}</b><div class="small muted">${f.state === "sent" ? "Anfrage verschickt" : `${f.elo} Elo`}</div></div><button data-unfriend="${esc(f.username)}" data-state="${f.state}" aria-label="${f.state === "sent" ? "Anfrage an" : "Freundschaft mit"} ${esc(f.username)} ${f.state === "sent" ? "zurückziehen" : "beenden"}">${f.state === "sent" ? "Zurückziehen" : "Entfernen"}</button></div>`).join("") || '<p class="small muted">Noch keine Freunde. Mit Freunden spielst du, ohne den Namen einzutippen.</p>')
       + met.map((n) => `<div class="row"><div class="grow"><b>${esc(n)}</b><div class="small muted">Gegen dich gespielt</div></div><button data-friend="${esc(n)}" aria-label="${esc(n)} als Freund hinzufügen">Hinzufügen</button></div>`).join("");
-    $("#hello").innerHTML = `${esc(d.me.username)} <span class="muted">${d.me.elo} Elo</span>`;
+    $("#hello").innerHTML = `${esc(d.me.username)} <span class="muted">${d.me.elo} Elo</span><span class="rank" title="${RANKS[d.me.rank][2]}">${piece(RANKS[d.me.rank][1], "w")}${RANKS[d.me.rank][0]}</span>`;
+    $("#newbies").hidden = d.me.rank < 1; $("#ranks").hidden = d.me.rank < 2;
     $("#codes").innerHTML = d.invites.map((c) => `<div class="row"><code class="grow">${esc(c)}</code><button data-copy="#/start/${esc(c)}">Link kopieren</button></div>`).join("");
     const done = d.games.filter((g) => g.status !== "active");
     const outcome = (g) => g.result === "*" ? ["Abgebrochen", ""] : g.result === "1/2-1/2" ? ["Remis", ""] : (g.result === "1-0") === (g.my_color === "w") ? ["Gewonnen", "win"] : ["Verloren", "loss"];
@@ -155,6 +159,7 @@ function homeView() {
       <section class="panel"><h2>Letzte Partien</h2>${done.map((g) => { const [t, c] = outcome(g); return `<div class="row"><div class="grow"><b class="${c}">${t}</b> gegen ${esc(g.opponent)}${deltaHtml(g.delta)}<div class="small muted">${new Date(g.created_at).toLocaleDateString("de-DE")}, ${kind(g)}</div></div><button data-open="${g.id}">Nachspielen</button></div>`; }).join("") || '<p class="muted">Hier erscheinen deine beendeten Partien.</p>'}</section>`;
   }
   view.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if (d.nav) location.hash = d.nav;
     if (d.open) location.hash = `#/partie/${d.open}`;
     if (d.copy) copy(link(d.copy));
     if (d.to !== undefined) { to.value = d.to; touched = true; drawPick(); $(`#pick [data-to="${d.to}"]`).focus(); }
@@ -168,8 +173,23 @@ function homeView() {
   leave = () => { alive = false; clearInterval(timer); view.onclick = null; sb.removeChannel(ch); };
 }
 
+// ---------- Raenge ----------
+const RANKS = [["Bauer", "p", "Spielen, lernen und Freunde hinzufügen"], ["Springer", "n", "Darf auch neue Leute einladen"], ["Dame", "q", "Darf auch Ränge verteilen: Bauer und Springer"], ["König", "k", "Darf alle anderen Ränge verteilen"]];
+async function ranksView() {
+  async function draw() {
+    const all = await forPage(rpc("member_list")), mine = all.find((m) => m.me).rank;
+    view.innerHTML = `<h1>Ränge</h1><section class="panel"><h2>Wer darf was?</h2>${RANKS.map(([n, p, t]) => `<div class="row"><div class="face" style="--h:330" aria-hidden="true">${piece(p, "w")}</div><div class="grow"><b>${n}</b><div class="small muted">${t}</div></div></div>`).join("")}</section>
+      <section class="panel"><h2>Spieler</h2><p class="small muted">Neue Spieler fangen als Bauer an. Wird jemand zum Bauern, verfallen seine offenen Einladungscodes.</p>${all.map((m) => `<div class="row"><div class="grow"><b>${esc(m.username)}</b>${m.me ? " (du)" : ""}<div class="small muted">${m.elo} Elo, dabei seit ${new Date(m.joined).toLocaleDateString("de-DE")}${m.invited_by ? `, eingeladen von ${esc(m.invited_by)}` : ""}</div></div>${m.rank >= mine ? `<b>${RANKS[m.rank][0]}</b>` : `<select data-name="${esc(m.username)}" aria-label="Rang von ${esc(m.username)}">${RANKS.slice(0, mine).map(([n], i) => `<option value="${i}" ${i === m.rank ? "selected" : ""}>${n}</option>`).join("")}</select>`}</div>`).join("")}</section>`;
+  }
+  view.onchange = async (e) => { const n = e.target.dataset.name, v = +e.target.value; if (!n) return; e.target.disabled = true;
+    try { await rpc("set_rank", { p_name: n, p_rank: v }); toast(`${n} ist jetzt ${RANKS[v][0]}.`); } catch (x) { toast(x.message); }
+    if (location.hash === "#/raenge") await draw().catch((x) => { if (x !== STALE) toast(x.message); }); };
+  leave = () => { view.onchange = null; };
+  await draw();
+}
+
 async function duelView(id) {
-  const c = await rpc("get_challenge", { p_id: id });
+  const c = await forPage(rpc("get_challenge", { p_id: id }));
   if (c?.game_id) { location.replace(`#/partie/${c.game_id}`); return; }
   if (!c?.open) { view.innerHTML = '<div class="panel auth"><h1>Einladung abgelaufen</h1><p>Diese Einladung ist nicht mehr offen.</p><a href="#/">Zur Startseite</a></div>'; return; }
   if (c.mine) { view.innerHTML = '<div class="panel auth"><h1>Deine Einladung</h1><p>Schick diesen Link deinem Gegner. Die Partie öffnet sich auf der Startseite, sobald er angenommen wird.</p><a href="#/">Zur Startseite</a></div>'; return; }
@@ -179,7 +199,7 @@ async function duelView(id) {
 }
 
 async function rankView() {
-  const [top, h2h] = await Promise.all([rpc("leaderboard"), rpc("head_to_head")]);
+  const [top, h2h] = await forPage(Promise.all([rpc("leaderboard"), rpc("head_to_head")]));
   view.innerHTML = `<h1>Rangliste</h1><div class="panel scroll"><table><thead><tr><th>Platz</th><th>Name</th><th>Elo</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${top.map((p, i) => `<tr class="${p.me ? "me" : ""}"><td>${p.rated_games ? i + 1 : "–"}</td><td>${esc(p.username)}</td><td>${p.elo}</td><td>${p.wins}</td><td>${p.draws}</td><td>${p.losses}</td></tr>`).join("")}</tbody></table><p class="small muted" style="margin:.75rem 0 0">Hier zählen nur gewertete Partien. Einen Platz gibt es ab der ersten.</p></div>
     <h2>Deine Bilanz, alle Partien</h2><div class="panel scroll">${h2h.length ? `<table class="h2h"><thead><tr><th>Gegner</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${h2h.map((r) => `<tr><td>${esc(r.opponent)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td></tr>`).join("")}</tbody></table>` : '<p class="muted" style="margin:0">Noch keine beendete Partie.</p>'}</div>`;
 }
@@ -206,7 +226,7 @@ const botKey = () => `pam-bot-${session.user.id}`;
 const loadBot = () => { try { return JSON.parse(localStorage.getItem(botKey())); } catch { return null; } };
 const storeBot = (g) => g ? localStorage.setItem(botKey(), JSON.stringify(g)) : localStorage.removeItem(botKey());
 async function botsView() {
-  const d = await rpc("bot_status"), open = loadBot(), done = d.games.filter((g) => g.placement).length;
+  const d = await forPage(rpc("bot_status")), open = loadBot(), done = d.games.filter((g) => g.placement).length;
   view.innerHTML = `<h1>Gegen Bots spielen</h1>
     ${open && !open.over ? `<section class="panel"><div class="row"><div class="grow"><b>Offene Partie gegen ${BOTS[open.level - 1].name}</b><div class="small muted">${open.placement ? "Einstufung. " : ""}Eine neue Partie ersetzt sie.</div></div><button class="main" data-resume>Weiterspielen</button></div></section>` : ""}
     ${d.placed ? "" : `<section class="panel"><h2>Einstufung, Partie ${done + 1} von 2</h2><p>Zwei Partien ohne Coach und Zurücknehmen, danach schätze ich deine Start-Elo. Das ist eine grobe Schätzung, sie kann gut 200 Punkte danebenliegen. ${done ? "Die zweite Partie richtet sich nach deiner ersten." : ""}</p><button class="main" data-place ${open?.placement && !open.over ? "disabled" : ""}>Einstufung starten</button></section>`}
@@ -321,7 +341,7 @@ function botView(g = loadBot()) {
 // ---------- Lernen ----------
 const findLine = (id) => { for (const o of OPENINGS) { const line = o.lines.find((l) => l.id === id); if (line) return { o, line }; } };
 async function learnView() {
-  const st = await rpc("learn_status"), all = OPENINGS.flatMap((o) => o.lines), due = all.filter((l) => st[l.id]?.due);
+  const st = await forPage(rpc("learn_status")), all = OPENINGS.flatMap((o) => o.lines), due = all.filter((l) => st[l.id]?.due);
   const label = (s) => !s ? "Neu" : s.box === 0 ? "Noch einmal üben" : s.due ? "Heute wiederholen" : `Sitzt, wieder am ${new Date(s.at).toLocaleDateString("de-DE", { day: "numeric", month: "numeric" })}`;
   view.innerHTML = `<h1>Eröffnungen lernen</h1>
     <section class="panel"><p>Lerne eine Variante erst mit Erklärungen, dann aus dem Kopf. Was sitzt, kommt nach 1, 3, 7, 14 und 30 Tagen wieder dran.</p>
@@ -483,7 +503,7 @@ async function gameView(id) {
 
 // ---------- Navigation ----------
 async function route() {
-  leave(); leave = () => {};
+  const n = ++visit; leave(); leave = () => {};
   const [, page = "", arg, mode] = location.hash.split("/");
   nav();
   if (!session && page === "passwort") return forgotView(arg === "abgelaufen" ? "Der Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an." : "");
@@ -491,6 +511,7 @@ async function route() {
   try {
     if (page === "partie" && arg) await gameView(arg);
     else if (page === "duell" && arg) await duelView(arg);
+    else if (page === "raenge") await ranksView();
     else if (page === "neues-passwort") newPasswordView();
     else if (page === "rangliste") await rankView();
     else if (page === "bots") await botsView();
@@ -505,7 +526,7 @@ async function route() {
       if (location.hash === here) leave = end; else end();
     }
     else homeView();
-  } catch (e) { view.innerHTML = `<div class="panel auth"><p class="loss">${esc(e.message)}</p><a href="#/">Zur Startseite</a></div>`; }
+  } catch (e) { if (n === visit) view.innerHTML = `<div class="panel auth"><p class="loss">${esc(e.message)}</p><a href="#/">Zur Startseite</a></div>`; }
 }
 if (!SUPABASE_URL || !SUPABASE_KEY) {
   nav(); view.innerHTML = '<div class="panel auth"><h1>Noch nicht eingerichtet</h1><p>In <code>config.js</code> fehlen die Supabase-Adresse und der öffentliche Schlüssel.</p></div>';

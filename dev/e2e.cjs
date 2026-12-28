@@ -13,6 +13,7 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   };
   const bad = await user("Falsch", "NOPE"); await bad.waitForSelector("text=ungültig"); console.log("ok falscher Code abgelehnt");
   const a = await user("Anna", process.argv[2]); await a.waitForSelector("text=800 Elo");
+  if (sql("select rank from profiles where username='Anna'") === "0") sql("update profiles set rank=1 where username='Anna'");
   await a.click("#code"); const code = await a.textContent("#codes code");
   const b = await user("Ben", code); await b.waitForSelector("text=800 Elo"); console.log("ok zwei Konten");
   const again = await user("Carl", code); await again.waitForSelector("text=schon benutzt"); console.log("ok Code nur einmal");
