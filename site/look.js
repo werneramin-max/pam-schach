@@ -1,12 +1,14 @@
 // Aussehen des Bretts: Farben, Muster, Rahmen und Details. Gespeichert auf diesem Geraet.
 export const BOARDS = {
-  pflaume: ["Pflaume", "#f0e4da", "#96677f", "glatt"], nuss: ["Nussholz", "#e6c79c", "#8a5a36", "holz"], ahorn: ["Ahorn", "#f3dfbd", "#c08a52", "holz"], ebenholz: ["Ebenholz", "#b98f66", "#4a3024", "holz"],
-  marmor: ["Marmor", "#f1efec", "#8b9097", "marmor"], jade: ["Jade", "#e3efe4", "#4f8f7d", "marmor"], rosen: ["Rosenquarz", "#fbeaec", "#cf8496", "marmor"], ozean: ["Ozean", "#dcebf3", "#4d86a8", "wellen"],
-  wald: ["Wald", "#e9e6cd", "#66805a", "stoff"], lavendel: ["Lavendel", "#ece6f7", "#8a78b8", "glanz"], wueste: ["Wüste", "#f6e2bb", "#cf9150", "wellen"], nacht: ["Nacht", "#6f7690", "#343a54", "glanz"],
-  weltall: ["Weltall", "#5d5590", "#231d47", "sterne"], retro: ["Retro", "#c9d3a5", "#6d7d4c", "pixel"], bonbon: ["Bonbon", "#fff1c9", "#f291ad", "punkte"], zeitung: ["Zeitung", "#ffffff", "#b9b9b9", "linien"],
+  pflaume: ["Pflaume", "#f0e4da", "#96677f", "glatt"], marmor: ["Marmor", "#f3f1ed", "#858b93", "marmor"], nero: ["Marmor Nero", "#cfc7ba", "#3b3a42", "marmor"], jade: ["Jade", "#e6f0e6", "#4c8a78", "marmor"],
+  rosen: ["Rosenquarz", "#f8e8e8", "#c08492", "marmor"], lapis: ["Lapislazuli", "#dfe5f0", "#41598f", "marmor"], nuss: ["Nussholz", "#e6c79c", "#8a5a36", "holz"], ahorn: ["Ahorn", "#f3dfbd", "#bd8850", "holz"],
+  ebenholz: ["Ebenholz", "#c09a72", "#54392b", "holz"], mahagoni: ["Mahagoni", "#e9c4a0", "#7e3527", "holz"], samt: ["Samt", "#e8d9c4", "#7b2a3d", "stoff"], salbei: ["Salbei", "#ecebdd", "#7d9079", "stoff"],
+  mitternacht: ["Mitternacht", "#8d93ab", "#3a4160", "glanz"], champagner: ["Champagner", "#f7efdf", "#c2a878", "glanz"], schiefer: ["Schiefer", "#c9cdd1", "#5b646d", "stein"], lavendel: ["Lavendel", "#ece6f4", "#8878ab", "glanz"],
 };
-export const PATTERNS = { glatt: "Glatt", holz: "Holz", marmor: "Marmor", stoff: "Stoff", wellen: "Wellen", linien: "Linien", punkte: "Punkte", sterne: "Sterne", pixel: "Pixel", glanz: "Glanz" };
-export const FRAMES = { ohne: "Ohne", schmal: "Schmal", holz: "Holz", gold: "Gold", brett: "Wie die dunklen Felder" };
+export const PATTERNS = { glatt: "Glatt", marmor: "Marmor", holz: "Holz", stein: "Stein", stoff: "Stoff", glanz: "Glanz", linien: "Feine Linien", rauten: "Rauten" };
+export const FRAMES = { ohne: "Ohne", schmal: "Schmal", holz: "Holz", gold: "Gold", silber: "Silber", brett: "Wie die dunklen Felder" };
+// Fertig abgestimmt: Figuren, Brett, Rahmen
+export const COMBOS = [["Palazzo", "marmor", "marmor", "gold"], ["Goldene Zwanziger", "deco", "nero", "gold"], ["Kathedrale", "gotik", "schiefer", "silber"], ["Salon", "holz", "mahagoni", "holz"], ["Juwelier", "glas", "mitternacht", "silber"], ["Boudoir", "metall", "samt", "gold"], ["Galerie", "skulptur", "champagner", "schmal"], ["Klassisch", "palast", "pflaume", "ohne"]];
 const START = { l: "#f0e4da", d: "#96677f", tex: "glatt", frame: "ohne", mark: "#f0a94a", arrow: "#f0a94a", w: null, b: null, size: 90, coords: true, dots: true };
 const hex = (v) => /^#[0-9a-f]{6}$/i.test(v);
 function clean(o) { // Nur bekannte Werte uebernehmen
