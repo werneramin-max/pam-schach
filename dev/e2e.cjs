@@ -18,7 +18,7 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   const again = await user("Carl", code); await again.waitForSelector("text=schon benutzt"); console.log("ok Code nur einmal");
   const start = async (time = "10,0") => {
     await a.goto(U + "#/"); await b.goto(U + "#/"); await a.waitForSelector("#hello:has-text('Anna')");
-    await a.fill("[name=to]", "ben"); await a.selectOption("[name=color]", "w"); await a.selectOption("[name=time]", time); await a.check("[name=rated]"); await a.click("#new button");
+    await a.fill("[name=to]", "ben"); await a.selectOption("[name=color]", "w"); await a.selectOption("[name=time]", time); await a.check("[name=rated]"); await a.click("#new .main");
     await b.click("[data-accept]"); await b.waitForSelector(".board .sq"); await a.waitForSelector(".board .sq", { timeout: 9000 });
   };
   const mv = async (p, f, t) => { await p.waitForSelector("text=Du bist am Zug."); await p.click(`[data-sq=${f}]`); await p.click(`[data-sq=${t}].to`); await p.waitForSelector("text=Dein Gegner ist am Zug.", { timeout: 3000 }).catch(() => {}); };
@@ -58,7 +58,7 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   await b.mouse.move(...await box(b, "g8")); await b.mouse.down({ button: "right" }); await b.mouse.move(...await box(b, "f6")); await b.mouse.up({ button: "right" }); assert.equal(await b.locator(".arrows line").count(), 1); await b.screenshot({ path: out + "/pfeil.png" }); await b.click("[data-sq=a4]"); assert.equal(await b.locator(".arrows").count(), 0); console.log("ok unmoeglicher Premove verfaellt, Pfeile");
   await b.click("text=Aufgeben"); await a.waitForSelector("text=Du hast gewonnen: Aufgabe");
   // Einladung per Link
-  await a.goto(U + "#/"); await a.waitForSelector("#hello:has-text('Anna')"); await a.click("#new button"); await a.waitForSelector("text=Einladung per Link");
+  await a.goto(U + "#/"); await a.waitForSelector("#hello:has-text('Anna')"); await a.click("#new .main"); await a.waitForSelector("text=Einladung per Link");
   const id = sql("select id from challenges where status='open'"); await b.goto(U + "#/duell/" + id); await b.click("text=Partie starten"); await b.waitForSelector(".board .sq"); await b.click("text=Abbrechen"); await b.waitForSelector("text=Partie abgebrochen"); console.log("ok Einladung per Link, Abbruch");
   await a.goto(U + "#/"); await a.waitForSelector("text=Letzte Partien"); await a.waitForTimeout(500); await a.click("#theme"); await a.screenshot({ path: out + "/start-hell.png" });
   await a.goto(U + "#/rangliste"); await a.waitForSelector("tr.me"); await a.screenshot({ path: out + "/rang.png" });

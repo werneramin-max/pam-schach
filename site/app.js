@@ -104,23 +104,32 @@ function newPasswordView() {
 function homeView() {
   view.innerHTML = `<div class="home"><div>
     <form class="panel" id="new"><h2>Zum Spielen einladen</h2>
-      <label>Spielername<input name="to" placeholder="leer lassen für einen Link" autocomplete="off" maxlength="20"></label>
+      <div id="pick" role="group" aria-label="Gegen wen?"></div>
+      <label>Spielername<input name="to" placeholder="leer lassen für einen Link" autocomplete="off" maxlength="20" list="names"></label><datalist id="names"></datalist>
       <label>Bedenkzeit<select name="time"><option value="5,0">5 Minuten</option><option value="10,0" selected>10 Minuten</option><option value="15,10">15 Minuten + 10 Sekunden pro Zug</option><option value="30,0">30 Minuten</option><option value="">Ohne Zeitlimit</option></select></label>
       <label>Deine Farbe<select name="color"><option value="r">Zufall</option><option value="w">Weiß</option><option value="b">Schwarz</option></select></label>
       <label class="check"><input type="checkbox" name="rated"> Gewertet (zählt für die Elo)</label>
       <button class="main">Einladen</button></form>
+    <div class="panel"><h2>Freunde</h2><div id="friends"></div><form id="add"><label>Spieler hinzufügen<input name="name" required minlength="3" maxlength="20" autocomplete="off" placeholder="Spielername"></label><button>Anfrage schicken</button></form></div>
     <div class="panel"><h2>Neue Leute einladen</h2><p class="small muted">Ein Konto gibt es nur mit Code. Jeder Code gilt einmal.</p><div id="codes"></div><button id="code">Code erstellen</button></div>
     </div><div><h1 id="hello">&nbsp;</h1><div id="lists"><p class="muted">Wird geladen …</p></div></div></div>`;
-  let alive = true, known = null, last = "", timer, ch;
+  let alive = true, known = null, last = "", timer, ch, pals = [], touched = false;
+  const to = $("[name=to]");
+  // Freunde als Knoepfe ueber dem Namensfeld, der zuletzt gespielte ist vorausgewaehlt
+  const drawPick = () => { const v = to.value.trim().toLowerCase();
+    $("#pick").innerHTML = pals.length ? `<p class="small muted">Gegen wen?</p><div class="btns">${pals.map((f) => `<button type="button" data-to="${esc(f.username)}" aria-pressed="${f.username.toLowerCase() === v}">${esc(f.username)}</button>`).join("")}<button type="button" data-to="" aria-pressed="${!v}">Per Link</button></div>` : ""; };
+  to.oninput = () => { touched = true; drawPick(); };
+  const addFriend = async (name) => { toast(await rpc("friend_add", { p_name: name }) === "friend" ? `Du bist jetzt mit ${name} befreundet.` : "Anfrage verschickt."); await load(); };
+  $("#add").onsubmit = (e) => { e.preventDefault(); run($("#add button"), async () => { await addFriend(new FormData(e.target).get("name").trim()); e.target.reset(); }); };
   $("#new").onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target), [m, i] = f.get("time").split(",").map(Number);
-    run($("#new button"), async () => {
+    run($("#new .main"), async () => {
       const id = await rpc("create_challenge", { p_to: f.get("to"), p_rated: f.has("rated"), p_color: f.get("color"), p_minutes: f.get("time") ? m : null, p_inc: i || 0 });
       if (f.get("to").trim()) toast("Einladung verschickt."); else await copy(link(`#/duell/${id}`));
       await load();
     }); };
   $("#code").onclick = (e) => run(e.target, async () => { await rpc("create_invite"); await load(); });
   async function load() {
-    const d = await rpc("home");
+    const [d, all] = await Promise.all([rpc("home"), rpc("friend_list")]);
     if (!alive) return;
     if (!d.me) { await sb.auth.signOut(); return; }
     // Wurde gerade eine eigene Einladung angenommen, direkt zur Partie springen.
@@ -128,12 +137,19 @@ function homeView() {
     const fresh = known && active.find((g) => !known.has(g.id));
     known = new Set(d.games.map((g) => g.id));
     if (fresh) { location.hash = `#/partie/${fresh.id}`; return; }
-    const key = JSON.stringify(d); if (key === last) return; last = key;
+    const key = JSON.stringify([d, all]); if (key === last) return; last = key;
+    pals = all.filter((f) => f.state === "friend"); if (!touched && pals.length) { to.value = pals[0].username; touched = true; }
+    drawPick(); $("#names").innerHTML = pals.map((f) => `<option value="${esc(f.username)}">`).join("");
+    const asks = all.filter((f) => f.state === "asks"), names = new Set([d.me.username, ...all.map((f) => f.username)]);
+    const met = [...new Set(d.games.map((g) => g.opponent))].filter((n) => /^[A-Za-z0-9_-]{3,20}$/.test(n ?? "") && !names.has(n)).slice(0, 3);
+    $("#friends").innerHTML = (all.filter((f) => f.state !== "asks").map((f) => `<div class="row"><div class="grow"><b>${esc(f.username)}</b><div class="small muted">${f.state === "sent" ? "Anfrage verschickt" : `${f.elo} Elo`}</div></div><button data-unfriend="${esc(f.username)}" data-state="${f.state}" aria-label="${f.state === "sent" ? "Anfrage an" : "Freundschaft mit"} ${esc(f.username)} ${f.state === "sent" ? "zurückziehen" : "beenden"}">${f.state === "sent" ? "Zurückziehen" : "Entfernen"}</button></div>`).join("") || '<p class="small muted">Noch keine Freunde. Mit Freunden spielst du, ohne den Namen einzutippen.</p>')
+      + met.map((n) => `<div class="row"><div class="grow"><b>${esc(n)}</b><div class="small muted">Gegen dich gespielt</div></div><button data-friend="${esc(n)}" aria-label="${esc(n)} als Freund hinzufügen">Hinzufügen</button></div>`).join("");
     $("#hello").innerHTML = `${esc(d.me.username)} <span class="muted">${d.me.elo} Elo</span>`;
     $("#codes").innerHTML = d.invites.map((c) => `<div class="row"><code class="grow">${esc(c)}</code><button data-copy="#/start/${esc(c)}">Link kopieren</button></div>`).join("");
     const done = d.games.filter((g) => g.status !== "active");
     const outcome = (g) => g.result === "*" ? ["Abgebrochen", ""] : g.result === "1/2-1/2" ? ["Remis", ""] : (g.result === "1-0") === (g.my_color === "w") ? ["Gewonnen", "win"] : ["Verloren", "loss"];
     $("#lists").innerHTML = `
+      ${asks.length ? `<section class="panel"><h2>Freundschaftsanfragen</h2>${asks.map((f) => `<div class="row"><div class="grow"><b>${esc(f.username)}</b> möchte mit dir befreundet sein<div class="small muted">${f.elo} Elo</div></div><button class="main" data-friend="${esc(f.username)}">Annehmen</button><button data-unfriend="${esc(f.username)}" data-state="asks">Ablehnen</button></div>`).join("")}</section>` : ""}
       ${d.challenges.length ? `<section class="panel"><h2>Offene Einladungen</h2>${d.challenges.map((c) => `<div class="row"><div class="grow">${c.mine ? (c.to_name ? `Du hast ${esc(c.to_name)} eingeladen` : "Einladung per Link") : `<b>${esc(c.from_name)}</b> lädt dich ein`}<div class="small muted">${kind(c)}</div></div>${c.mine ? `${c.to_name ? "" : `<button data-copy="#/duell/${c.id}">Link kopieren</button>`}<button data-close="${c.id}">Zurückziehen</button>` : `<button class="main" data-accept="${c.id}">Annehmen</button><button data-close="${c.id}">Ablehnen</button>`}</div>`).join("")}</section>` : ""}
       <section class="panel"><h2>Laufende Partien</h2>${active.map((g) => `<div class="row"><div class="grow"><b>${esc(g.opponent)}</b><div class="small muted">${(g.ply % 2 === 0) === (g.my_color === "w") ? "Du bist am Zug" : "Gegner am Zug"}. ${kind(g)}</div></div><button class="main" data-open="${g.id}">Weiterspielen</button></div>`).join("") || '<p class="muted">Gerade läuft keine Partie. Lade links jemanden ein.</p>'}</section>
       <section class="panel"><h2>Letzte Partien</h2>${done.map((g) => { const [t, c] = outcome(g); return `<div class="row"><div class="grow"><b class="${c}">${t}</b> gegen ${esc(g.opponent)}${deltaHtml(g.delta)}<div class="small muted">${new Date(g.created_at).toLocaleDateString("de-DE")}, ${kind(g)}</div></div><button data-open="${g.id}">Nachspielen</button></div>`; }).join("") || '<p class="muted">Hier erscheinen deine beendeten Partien.</p>'}</section>`;
@@ -141,11 +157,14 @@ function homeView() {
   view.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
     if (d.open) location.hash = `#/partie/${d.open}`;
     if (d.copy) copy(link(d.copy));
+    if (d.to !== undefined) { to.value = d.to; touched = true; drawPick(); $(`#pick [data-to="${d.to}"]`).focus(); }
+    if (d.friend) run(b, () => addFriend(d.friend));
+    if (d.unfriend && (d.state !== "friend" || confirm(`Freundschaft mit ${d.unfriend} beenden?`))) run(b, async () => { await rpc("friend_remove", { p_name: d.unfriend }); if (to.value === d.unfriend) to.value = ""; await load(); });
     if (d.close) run(b, async () => { await rpc("close_challenge", { p_id: d.close }); await load(); });
     if (d.accept) run(b, async () => { location.hash = `#/partie/${await rpc("accept_challenge", { p_id: d.accept })}`; }); };
   const quiet = () => load().catch((e) => { if (alive && !last) $("#lists").innerHTML = `<p class="loss">${esc(e.message)}</p>`; });
   quiet(); timer = setInterval(quiet, 5000);
-  ch = sb.channel("home").on("postgres_changes", { event: "*", schema: "public", table: "challenges" }, quiet).on("postgres_changes", { event: "INSERT", schema: "public", table: "games" }, quiet).subscribe();
+  ch = sb.channel("home").on("postgres_changes", { event: "*", schema: "public", table: "challenges" }, quiet).on("postgres_changes", { event: "*", schema: "public", table: "friends" }, quiet).on("postgres_changes", { event: "INSERT", schema: "public", table: "games" }, quiet).subscribe();
   leave = () => { alive = false; clearInterval(timer); view.onclick = null; sb.removeChannel(ch); };
 }
 
