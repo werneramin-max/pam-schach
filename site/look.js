@@ -9,13 +9,13 @@ export const PATTERNS = { glatt: "Glatt", marmor: "Marmor", holz: "Holz", stein:
 export const FRAMES = { ohne: "Ohne", schmal: "Schmal", holz: "Holz", gold: "Gold", silber: "Silber", brett: "Wie die dunklen Felder" };
 // Fertig abgestimmt: Figuren, Brett, Rahmen
 export const COMBOS = [["Palazzo", "marmor", "marmor", "gold"], ["Goldene Zwanziger", "deco", "nero", "gold"], ["Kathedrale", "gotik", "schiefer", "silber"], ["Salon", "holz", "mahagoni", "holz"], ["Juwelier", "glas", "mitternacht", "silber"], ["Boudoir", "metall", "samt", "gold"], ["Galerie", "skulptur", "champagner", "schmal"], ["Klassisch", "palast", "pflaume", "ohne"]];
-const START = { l: "#f0e4da", d: "#96677f", tex: "glatt", frame: "ohne", mark: "#f0a94a", arrow: "#f0a94a", w: null, b: null, size: 90, coords: true, dots: true };
+const START = { l: "#f0e4da", d: "#96677f", tex: "glatt", frame: "ohne", mark: "#f0a94a", arrow: "#f0a94a", w: null, b: null, size: 90, coords: true, dots: true, lead: true };
 const hex = (v) => /^#[0-9a-f]{6}$/i.test(v);
 function clean(o) { // Nur bekannte Werte uebernehmen
   const x = { ...START }; if (!o || typeof o !== "object") return x;
   for (const k of ["l", "d", "mark", "arrow", "w", "b"]) if (hex(o[k])) x[k] = o[k];
   if (Object.hasOwn(PATTERNS, o.tex)) x.tex = o.tex; if (Object.hasOwn(FRAMES, o.frame)) x.frame = o.frame;
-  if (o.size >= 70 && o.size <= 100) x.size = +o.size; for (const k of ["coords", "dots"]) if (typeof o[k] === "boolean") x[k] = o[k];
+  if (o.size >= 70 && o.size <= 100) x.size = +o.size; for (const k of ["coords", "dots", "lead"]) if (typeof o[k] === "boolean") x[k] = o[k];
   return x;
 }
 let stored; try { stored = JSON.parse(localStorage.getItem("pam-look")); } catch { /* kaputter Eintrag: Standard */ }
