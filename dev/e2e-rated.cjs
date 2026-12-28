@@ -1,5 +1,5 @@
 // Prueft gewertete Bot-Partien. Aufruf: node e2e-rated.cjs <Code1,Code2> <Bilderordner>
-const { chromium } = require("playwright"), assert = require("assert");
+const { chromium } = require("./brett.cjs"), assert = require("assert");
 const U = "http://localhost:8080/", out = process.argv[3], codes = process.argv[2].split(",");
 (async () => {
   const br = await chromium.launch(), errs = [];

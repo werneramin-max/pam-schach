@@ -1,5 +1,5 @@
 // Prueft das Zuschauen bei Freunden. Aufruf: node e2e-watch.cjs <Code1,Code2,Code3> <Bilderordner>
-const { chromium } = require("playwright"), assert = require("assert"), U = "http://localhost:8080/", out = process.argv[3];
+const { chromium } = require("./brett.cjs"), assert = require("assert"), U = "http://localhost:8080/", out = process.argv[3];
 (async () => {
   const br = await chromium.launch(), errs = [], codes = process.argv[2].split(",");
   const user = async (n, i) => { const p = await (await br.newContext({ viewport: { width: 1280, height: 900 } })).newPage(); p.setDefaultTimeout(12000); p.on("pageerror", (e) => errs.push(e.message)); p.on("dialog", (d) => d.accept());

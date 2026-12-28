@@ -1,5 +1,5 @@
 // Prueft Aufgaben, Endspiele und Einstellungen. Aufruf: node e2e-tasks.cjs <Einladungscode> <Bilderordner>
-const { chromium, devices } = require("playwright"), assert = require("assert"), fs = require("fs"), { execSync } = require("child_process");
+const { chromium, devices } = require("./brett.cjs"), assert = require("assert"), fs = require("fs"), { execSync } = require("child_process");
 const U = "http://localhost:8080/", out = process.argv[3], T = JSON.parse(fs.readFileSync(__dirname + "/../site/tasks.json")), sql = (q) => execSync(`psql postgres://postgres@localhost:5544/postgres -qAt -c "${q}"`).toString().trim();
 (async () => {
   const br = await chromium.launch(), errs = [], p = await (await br.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" })).newPage();

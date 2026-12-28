@@ -1,5 +1,5 @@
 // Prueft die Raenge, auch direkt am Server. Aufruf: node e2e-ranks.cjs <Code1,Code2,Code3> <Bilderordner>
-const { chromium } = require("playwright"), assert = require("assert"), { execSync } = require("child_process"), U = "http://localhost:8080/", out = process.argv[3];
+const { chromium } = require("./brett.cjs"), assert = require("assert"), { execSync } = require("child_process"), U = "http://localhost:8080/", out = process.argv[3];
 const sql = (q) => execSync(`psql postgres://postgres@localhost:5544/postgres -qAt -c "${q}"`).toString().trim();
 (async () => {
   const br = await chromium.launch(), errs = [], codes = process.argv[2].split(",");

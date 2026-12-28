@@ -1,5 +1,5 @@
 // Prueft Bots, Coach, Analyse und Einstufung. Aufruf: node e2e-bots.cjs <Einladungscode> <Bilderordner>
-const { chromium } = require("playwright"), assert = require("assert");
+const { chromium } = require("./brett.cjs"), assert = require("assert");
 const U = "http://localhost:8080/", out = process.argv[3];
 (async () => {
   const br = await chromium.launch(), errs = [], p = await (await br.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" })).newPage();

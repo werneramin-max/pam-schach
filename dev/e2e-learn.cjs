@@ -1,5 +1,5 @@
 // Prueft den Eroeffnungstrainer. Aufruf: node e2e-learn.cjs <Einladungscode> <Bilderordner>
-const { chromium } = require("playwright"), assert = require("assert"), { execSync } = require("child_process");
+const { chromium } = require("./brett.cjs"), assert = require("assert"), { execSync } = require("child_process");
 const U = "http://localhost:8080/", out = process.argv[3], sql = (q) => execSync(`psql postgres://postgres@localhost:5544/postgres -qAt -c "${q}"`).toString().trim();
 (async () => {
   const br = await chromium.launch(), errs = [], p = await (await br.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" })).newPage();

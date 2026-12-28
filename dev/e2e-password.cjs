@@ -1,5 +1,5 @@
 // Prueft "Passwort vergessen". Aufruf: node e2e-password.cjs <Einladungscode> <Bilderordner>
-const { chromium } = require("playwright"), assert = require("assert"), U = "http://localhost:8080/";
+const { chromium } = require("./brett.cjs"), assert = require("assert"), U = "http://localhost:8080/";
 (async () => {
   const br = await chromium.launch(), errs = [], open = async () => { const p = await (await br.newContext()).newPage(); p.on("pageerror", (e) => errs.push(e.message)); p.setDefaultTimeout(8000); return p; };
   let p = await open(); await p.goto(U + "#/start/" + process.argv[2]);

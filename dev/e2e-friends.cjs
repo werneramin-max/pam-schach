@@ -1,5 +1,5 @@
 // Prueft die Freundesliste mit drei Konten. Aufruf: node e2e-friends.cjs <Code1,Code2,Code3> <Bilderordner>
-const { chromium } = require("playwright"), assert = require("assert"), U = "http://localhost:8080/", out = process.argv[3];
+const { chromium } = require("./brett.cjs"), assert = require("assert"), U = "http://localhost:8080/", out = process.argv[3];
 (async () => {
   const br = await chromium.launch(), errs = [], codes = process.argv[2].split(",");
   const user = async (n, i) => { const p = await (await br.newContext({ viewport: { width: 1280, height: 1000 }, colorScheme: "dark" })).newPage(); p.setDefaultTimeout(9000); p.on("pageerror", (e) => errs.push(e.message)); p.on("dialog", (d) => d.accept()); await p.goto(U + "#/start/" + codes[i]); for (const [k, v] of [["username", n], ["email", n + "@f.de"], ["password", "geheim123"]]) await p.fill(`[name=${k}]`, v); await p.click("form button"); await p.waitForSelector("text=800 Elo"); return p; };

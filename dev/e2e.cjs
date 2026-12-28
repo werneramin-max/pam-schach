@@ -1,5 +1,5 @@
 // Spielt echte Partien mit zwei Browsern. Aufruf: node e2e.cjs <Einladungscode> <Ordner fuer Bilder>
-const { chromium } = require("playwright"), assert = require("assert"), { execSync } = require("child_process");
+const { chromium } = require("./brett.cjs"), assert = require("assert"), { execSync } = require("child_process");
 const U = "http://localhost:8080/", DB = "postgres://postgres@localhost:5544/postgres", out = process.argv[3];
 const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
 (async () => {
