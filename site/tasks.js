@@ -25,12 +25,14 @@ export const ENDGAMES = [
   { id: "e-bruecke", name: "Turmendspiel: die Brücke", fen: "1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1", goal: "win", text: "Dein König steht vor dem eigenen Bauern. Dräng den gegnerischen König mit einem Schach ab. Dann stellt sich dein Turm auf die vierte Reihe und schützt deinen König später vor Schachs." },
   { id: "e-philidor", name: "Turmendspiel: Remis halten", fen: "4k3/R7/1r6/3KP3/8/8/8/8 b - - 0 1", goal: "draw", text: "Halte deinen Turm auf der sechsten Reihe, dann kommt der König nicht vor. Erst wenn der Bauer dorthin zieht, gehst du mit dem Turm ganz nach hinten und gibst Schach." },
 ];
-let cache;
+let cache, saving = Promise.resolve(); // Uebersicht wartet, bis das letzte Ergebnis gespeichert ist
+const save = (rpc, line, ok) => (saving = rpc("learn_result", { p_line: line, p_ok: ok }));
+const status = async (rpc) => { await saving.catch(() => {}); return rpc("learn_status"); };
 const load = async () => { if (!cache) { const r = await fetch("tasks.json"); if (!r.ok) throw new Error("Die Aufgaben konnten nicht geladen werden."); cache = await r.json(); } return cache; };
 const page = (title, sub) => `<div class="game"><div><div class="player" id="top"><div class="name">Gegner</div></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"><div class="name">Du</div></div></div><aside class="panel"><h2>${title}</h2><p class="small muted">${sub}</p><div class="talk" id="talk" aria-live="polite"></div><div class="btns" id="acts"></div></aside></div>`;
 
 export async function tasksView(ctx) {
-  const { view, rpc, piece } = ctx, [all, st] = await Promise.all([load(), rpc("learn_status")]);
+  const { view, rpc, piece } = ctx, [all, st] = await Promise.all([load(), status(rpc)]);
   const ok = (id) => st[id]?.box > 0, failed = all.filter((t) => st[t.id]?.box === 0).length, solved = all.filter((t) => ok(t.id)).length;
   view.innerHTML = `<h1>Aufgaben</h1><section class="panel"><p>${solved} von ${all.length} Aufgaben hast du ohne Hilfe gelöst.</p><div class="btns"><button class="main" data-to="#/aufgaben/mix">Gemischte Aufgaben</button>${failed ? `<button data-to="#/aufgaben/fehler">${failed} noch einmal versuchen</button>` : ""}</div></section>
     <section class="panel"><h2>Taktik</h2>${Object.entries(THEMES).map(([k, [name, text, p]]) => { const a = all.filter((t) => t.theme === k); return a.length ? `<div class="row"><div class="face" style="--h:330" aria-hidden="true">${piece(p, "w")}</div><div class="grow"><b>${name}</b> <span class="muted">${a.filter((t) => ok(t.id)).length} von ${a.length}</span><div class="small muted">${text}</div></div><button data-to="#/aufgaben/${k}" aria-label="${name} üben">Üben</button></div>` : ""; }).join("")}</section>
@@ -40,7 +42,7 @@ export async function tasksView(ctx) {
 }
 
 export async function taskView(ctx, theme) {
-  const { view, rpc, toast } = ctx, [all, st] = await Promise.all([load(), rpc("learn_status")]);
+  const { view, rpc, toast } = ctx, [all, st] = await Promise.all([load(), status(rpc)]);
   const pool = () => { const a = all.filter((t) => theme === "fehler" ? st[t.id]?.box === 0 : (theme === "mix" || t.theme === theme) && !(st[t.id]?.box > 0)); return a.length || theme === "fehler" ? a : all.filter((t) => theme === "mix" || t.theme === theme); };
   let t, c, at, helped, tries, state, note, hint, arrows, timer, alive = true, last = "";
   view.innerHTML = page(theme === "mix" ? "Gemischte Aufgaben" : theme === "fehler" ? "Noch einmal versuchen" : THEMES[theme][0], "Finde den besten Zug.");
@@ -60,7 +62,7 @@ export async function taskView(ctx, theme) {
   function push(m) { const x = c.move(uci(m)); shown = { from: x.from, to: x.to }; hint = arrows = null; at++; return x; }
   async function done(text) {
     state = "done"; const good = !helped; note = `<p class="result">${good ? "Richtig gelöst!" : "Geschafft, mit Hilfe."}</p>${text}<p class="small muted" style="margin:.5rem 0 0">Thema: ${THEMES[t.theme][0]}</p>`; draw();
-    try { await rpc("learn_result", { p_line: t.id, p_ok: good }); st[t.id] = { box: good ? 1 : 0 }; } catch (e) { toast(e.message); }
+    try { await save(rpc, t.id, good); st[t.id] = { box: good ? 1 : 0 }; } catch (e) { toast(e.message); }
   }
   const explain = () => { const x = new Chess(t.fen), parts = t.moves.map((m, i) => `${i % 2 ? "Gegner" : "Du"}: ${esc(fmt(x.move(uci(m)).san))}`); return `<p>${parts.join("<br>")}</p><p style="margin:0">${THEMES[t.theme][1]}</p>`; };
   async function mine(from, to, promotion) {
@@ -98,7 +100,7 @@ export async function endgameView(ctx, id) {
     $("#talk").innerHTML = `${note ? `<p>${note}</p>` : ""}<p style="margin:0">${g.text}</p>`;
     $("#acts").innerHTML = `${state === "bad" ? '<button class="main" data-act="back">Zurücknehmen</button>' : state === "play" ? '<button data-act="tip">Tipp</button>' : ""}<button data-act="again">Von vorn</button><button data-act="list">Zur Übersicht</button>`;
   }
-  async function done(text) { state = "done"; note = `<span class="result">Geschafft!</span> ${text}`; draw(); try { await rpc("learn_result", { p_line: id, p_ok: !helped }); } catch (e) { toast(e.message); } }
+  async function done(text) { state = "done"; note = `<span class="result">Geschafft!</span> ${text}`; draw(); try { await save(rpc, id, !helped); } catch (e) { toast(e.message); } }
   function ended() {
     if (!c.isGameOver()) return false;
     const mate = c.isCheckmate(), won = mate && c.turn() !== me;
