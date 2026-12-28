@@ -22,7 +22,7 @@ export const OPENINGS = [
         a6: Schwarz schafft dem Läufer ein Rückzugsfeld auf a7.
         Bb3: Der Läufer weicht aus, bevor Schwarz ihn mit Sa5 oder b5 belästigt.
         Ba7
-        h3: Verhindert die lästige Fesselung durch Lg4. Dein Plan danach: Sbd2 nach f1 und g3, dann d4.`),
+        h3: Verhindert die lästige Fesselung durch Lg4. Dein Plan danach: den anderen Springer über d2 und f1 nach g3 bringen, dann d4.`),
       L("it-zweispringer", "Schwarz spielt früh Sf6", "Schwarz greift e4 sofort an. Du bleibst bei deinem ruhigen Aufbau.", `
         e4: Wie immer zuerst ins Zentrum.
         e5
@@ -187,7 +187,7 @@ export const OPENINGS = [
         Bd3
         Bxd3: Tausche den Läufer, seine Arbeit ist getan.
         Qxd3
-        e6: Festes Zentrum, keine Schwächen. Weiter mit Sgf6, Le7 und Rochade.`),
+        e6: Festes Zentrum, keine Schwächen. Weiter mit dem Springer nach f6, dem Läufer nach e7 und der Rochade.`),
       L("ck-vorstoss", "Vorstoß mit e5", "Weiß macht das Zentrum zu. Du bringst den Läufer heraus und greifst später mit c5 an.", `
         e4
         c6: Bereitet d5 vor.

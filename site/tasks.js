@@ -1,0 +1,126 @@
+import { Chess } from "./vendor/chess.js";
+import { createBoard, NAMES } from "./board.js";
+import { analyse } from "./engine.js";
+import { judge, chance, whyGood } from "./coach.js";
+import { fmt } from "./notation.js";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const uci = (m) => ({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
+export const THEMES = {
+  frei: ["Ungedeckte Figur", "Eine Figur des Gegners steht ohne Schutz da. Finde sie und schlag sie.", "p"],
+  matt1: ["Matt in 1", "Ein Zug, und der König ist gefangen.", "k"],
+  gabel: ["Gabel", "Eine Figur greift zwei auf einmal an. Der Gegner kann nur eine retten.", "n"],
+  spiess: ["Spieß", "Du greifst eine wertvolle Figur an. Wenn sie ausweicht, schlägst du die dahinter.", "b"],
+  matt2: ["Matt in 2", "Erst ein Schach oder eine Drohung, dann matt.", "q"],
+  kombi: ["Kombination", "Hier musst du ein oder mehrere Züge vorausdenken und gewinnst Material.", "r"],
+  matt3: ["Matt in 3 oder mehr", "Für Tüftler: Der König wird Schritt für Schritt eingekreist.", "k"],
+};
+export const ENDGAMES = [
+  { id: "e-treppe", name: "Matt mit zwei Türmen", fen: "8/8/8/3k4/8/8/8/R2K3R w - - 0 1", goal: "win", text: "Die Treppe: Ein Turm sperrt eine Reihe ab, der andere gibt auf der nächsten Schach. So treibst du den König an den Rand." },
+  { id: "e-dame", name: "Matt mit der Dame", fen: "8/8/8/4k3/8/8/8/3QK3 w - - 0 1", goal: "win", text: "Mach das Gefängnis des Königs mit der Dame immer kleiner. Dann hol deinen König dazu. Vorsicht vor Patt: Der Gegner braucht immer einen erlaubten Zug, solange er nicht matt ist." },
+  { id: "e-turm", name: "Matt mit einem Turm", fen: "8/8/8/4k3/8/8/8/R3K3 w - - 0 1", goal: "win", text: "Der Turm sperrt eine Linie ab, dein König hilft mit. Stehen sich die Könige direkt gegenüber, treibt ein Turmschach den Gegner zurück." },
+  { id: "e-bauer", name: "Bauer und König", fen: "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1", goal: "win", text: "Der König geht vor, der Bauer folgt. Dein König muss dem Bauern den Weg frei machen, dann wird er zur Dame." },
+  { id: "e-quadrat", name: "Bauernrennen", fen: "8/8/8/8/P4k2/8/8/K7 w - - 0 1", goal: "win", text: "Denk dir ein Quadrat vom Bauern bis zur letzten Reihe. Kommt der gegnerische König nicht hinein, holt er den Bauern nicht mehr ein." },
+  { id: "e-opposition", name: "Remis halten: Opposition", fen: "4k3/8/8/4K3/4P3/8/8/8 b - - 0 1", goal: "draw", text: "Du hast nur den König und willst remis. Stell ihn dem anderen König direkt gegenüber, mit genau einem Feld dazwischen, wenn der Gegner am Zug ist. Das heißt Opposition." },
+  { id: "e-bruecke", name: "Turmendspiel: die Brücke", fen: "1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1", goal: "win", text: "Dein König steht vor dem eigenen Bauern. Dräng den gegnerischen König mit einem Schach ab. Dann stellt sich dein Turm auf die vierte Reihe und schützt deinen König später vor Schachs." },
+  { id: "e-philidor", name: "Turmendspiel: Remis halten", fen: "4k3/R7/1r6/3KP3/8/8/8/8 b - - 0 1", goal: "draw", text: "Halte deinen Turm auf der sechsten Reihe, dann kommt der König nicht vor. Erst wenn der Bauer dorthin zieht, gehst du mit dem Turm ganz nach hinten und gibst Schach." },
+];
+let cache;
+const load = async () => { if (!cache) { const r = await fetch("tasks.json"); if (!r.ok) throw new Error("Die Aufgaben konnten nicht geladen werden."); cache = await r.json(); } return cache; };
+const page = (title, sub) => `<div class="game"><div><div class="player" id="top"><div class="name">Gegner</div></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"><div class="name">Du</div></div></div><aside class="panel"><h2>${title}</h2><p class="small muted">${sub}</p><div class="talk" id="talk" aria-live="polite"></div><div class="btns" id="acts"></div></aside></div>`;
+
+export async function tasksView(ctx) {
+  const { view, rpc, piece } = ctx, [all, st] = await Promise.all([load(), rpc("learn_status")]);
+  const ok = (id) => st[id]?.box > 0, failed = all.filter((t) => st[t.id]?.box === 0).length, solved = all.filter((t) => ok(t.id)).length;
+  view.innerHTML = `<h1>Aufgaben</h1><section class="panel"><p>${solved} von ${all.length} Aufgaben hast du ohne Hilfe gelöst.</p><div class="btns"><button class="main" data-to="#/aufgaben/mix">Gemischte Aufgaben</button>${failed ? `<button data-to="#/aufgaben/fehler">${failed} noch einmal versuchen</button>` : ""}</div></section>
+    <section class="panel"><h2>Taktik</h2>${Object.entries(THEMES).map(([k, [name, text, p]]) => { const a = all.filter((t) => t.theme === k); return a.length ? `<div class="row"><div class="face" style="--h:330" aria-hidden="true">${piece(p, "w")}</div><div class="grow"><b>${name}</b> <span class="muted">${a.filter((t) => ok(t.id)).length} von ${a.length}</span><div class="small muted">${text}</div></div><button data-to="#/aufgaben/${k}" aria-label="${name} üben">Üben</button></div>` : ""; }).join("")}</section>
+    <section class="panel"><h2>Endspiele</h2><p class="small muted">Du spielst die Stellung gegen den Computer zu Ende.</p>${ENDGAMES.map((e) => `<div class="row"><div class="grow"><b>${e.name}</b>${ok(e.id) ? ' <span class="win">geschafft</span>' : ""}<div class="small muted">Ziel: ${e.goal === "win" ? "gewinnen" : "remis halten"}</div></div><button data-to="#/aufgaben/${e.id}" aria-label="${e.name} spielen">Spielen</button></div>`).join("")}</section>`;
+  view.onclick = (e) => { const t = e.target.closest("[data-to]")?.dataset.to; if (t) location.hash = t; };
+  return () => { view.onclick = null; };
+}
+
+export async function taskView(ctx, theme) {
+  const { view, rpc, toast } = ctx, [all, st] = await Promise.all([load(), rpc("learn_status")]);
+  const pool = () => { const a = all.filter((t) => theme === "fehler" ? st[t.id]?.box === 0 : (theme === "mix" || t.theme === theme) && !(st[t.id]?.box > 0)); return a.length || theme === "fehler" ? a : all.filter((t) => theme === "mix" || t.theme === theme); };
+  let t, c, at, helped, tries, state, note, hint, arrows, timer, alive = true, last = "";
+  view.innerHTML = page(theme === "mix" ? "Gemischte Aufgaben" : theme === "fehler" ? "Noch einmal versuchen" : THEMES[theme][0], "Finde den besten Zug.");
+  const board = createBoard($(".board", view), mine), me = () => t.fen.split(" ")[1];
+  let shown = {};
+  function draw() {
+    board.set({ fen: c.fen(), ...shown, white: me() === "w", me: me(), movable: state === "play", hint, arrows });
+    $("#talk").innerHTML = note;
+    $("#acts").innerHTML = state === "done" ? '<button class="main" data-act="next">Nächste Aufgabe</button><button data-act="list">Zur Übersicht</button>' : `<button data-act="tip">Tipp</button><button data-act="solve">Lösung zeigen</button><button data-act="list">Zur Übersicht</button>`;
+  }
+  const ask = () => `<b>Du spielst ${me() === "w" ? "Weiß" : "Schwarz"} und bist am Zug.</b>${theme === "mix" || theme === "fehler" ? "" : `<br>${THEMES[t.theme][1]}`}`;
+  function next() {
+    const a = pool().filter((x) => x.id !== last); const p = a.length ? a : pool(); if (!p.length) { location.hash = "#/aufgaben"; return; }
+    if (theme === "mix") { const lv = (x) => x.moves.length, easy = p.filter((x) => lv(x) === 1), src = Math.random() < 0.5 && easy.length ? easy : p; t = src[Math.floor(Math.random() * src.length)]; } else t = p[Math.floor(Math.random() * p.length)];
+    last = t.id; c = new Chess(t.fen); at = 0; helped = false; tries = 0; state = "play"; hint = arrows = null; shown = t.from ? { from: t.from.slice(0, 2), to: t.from.slice(2, 4) } : {}; note = ask(); draw();
+  }
+  function push(m) { const x = c.move(uci(m)); shown = { from: x.from, to: x.to }; hint = arrows = null; at++; return x; }
+  async function done(text) {
+    state = "done"; const good = !helped; note = `<p class="result">${good ? "Richtig gelöst!" : "Geschafft, mit Hilfe."}</p>${text}<p class="small muted" style="margin:.5rem 0 0">Thema: ${THEMES[t.theme][0]}</p>`; draw();
+    try { await rpc("learn_result", { p_line: t.id, p_ok: good }); st[t.id] = { box: good ? 1 : 0 }; } catch (e) { toast(e.message); }
+  }
+  const explain = () => { const x = new Chess(t.fen), parts = t.moves.map((m, i) => `${i % 2 ? "Gegner" : "Du"}: ${esc(fmt(x.move(uci(m)).san))}`); return `<p>${parts.join("<br>")}</p><p style="margin:0">${THEMES[t.theme][1]}</p>`; };
+  async function mine(from, to, promotion) {
+    const want = t.moves[at], u = from + to + (promotion ?? ""), fen = c.fen(), x = new Chess(fen), m = x.move({ from, to, promotion });
+    if (u === want || x.isCheckmate()) {
+      push(u); if (at >= t.moves.length || c.isCheckmate()) return done(explain());
+      state = "wait"; note = "<b>Richtig!</b> Und weiter …"; draw();
+      timer = setTimeout(() => { const r = push(t.moves[at]); state = "play"; note = `<b>Richtig!</b> Der Gegner spielt: ${esc(fmt(r.san))}. Wie geht es weiter?`; draw(); }, 800); return;
+    }
+    helped = true; tries++; const id = `${t.id}${at}${tries}`; note = `<b>${esc(fmt(m.san))} ist es nicht.</b><p style="margin:.4rem 0 0" class="muted">Der Coach sieht nach, warum …</p>`; hint = null; draw();
+    try {
+      const still = () => alive && state === "play" && id === `${t.id}${at}${tries}`, a = await analyse(fen, { depth: 13, movetime: 600, alive: still }), b = still() && !x.isGameOver() ? await analyse(x.fen(), { depth: 13, movetime: 600, alive: still }) : null;
+      if (!still()) return; const j = judge(fen, m.san, a, b ?? { lines: [] });
+      note = `<b>${esc(fmt(m.san))} ist es nicht.</b><p style="margin:.4rem 0 0">${esc(j.bad ?? "Es gibt noch etwas Stärkeres.")} Versuch es noch einmal.</p>`; draw();
+    } catch (e) { toast(e.message); }
+  }
+  function solve() {
+    helped = true; clearTimeout(timer); state = "wait"; const step = () => { if (!alive) return; const x = push(t.moves[at]); note = `<b>Lösung:</b> ${esc(fmt(x.san))}`; arrows = [{ ...shown, c: "g" }]; draw(); if (at >= t.moves.length) timer = setTimeout(() => done(explain()), 900); else timer = setTimeout(step, 1300); }; step();
+  }
+  $("aside", view).onclick = (e) => { const a = e.target.closest("button")?.dataset.act; 
+    if (a === "next") next(); if (a === "list") location.hash = "#/aufgaben"; if (a === "solve") solve();
+    if (a === "tip" && state === "play") { helped = true; const m = uci(t.moves[at]), p = c.get(m.from).type; if (hint) { hint = [m.from, m.to]; note = "<b>Tipp:</b> Zieh auf das markierte Feld."; } else { hint = [m.from]; note = `<b>Tipp:</b> Schau dir ${p === "q" ? "die markierte Dame" : `den markierten ${NAMES[p] === "Bauer" ? "Bauern" : NAMES[p]}`} an.`; } draw(); } };
+  next();
+  return () => { alive = false; clearTimeout(timer); board.destroy(); };
+}
+
+export async function endgameView(ctx, id) {
+  const { view, rpc, toast } = ctx, g = ENDGAMES.find((e) => e.id === id), me = g.fen.split(" ")[1], win = g.goal === "win";
+  let c = new Chess(g.fen), state = "play", note = "", alive = true, tries = 0, hint = null, helped = false, n = 0, turn = 0;
+  view.innerHTML = page(g.name, `Ziel: ${win ? "gewinnen" : "remis halten"}. Du spielst ${me === "w" ? "Weiß" : "Schwarz"}.`);
+  const board = createBoard($(".board", view), mine);
+  function draw() {
+    const h = c.history({ verbose: true }).at(-1);
+    board.set({ fen: c.fen(), from: h?.from, to: h?.to, white: me === "w", me, movable: state === "play" && c.turn() === me, premove: state === "wait", hint });
+    $("#talk").innerHTML = `${note ? `<p>${note}</p>` : ""}<p style="margin:0">${g.text}</p>`;
+    $("#acts").innerHTML = `${state === "bad" ? '<button class="main" data-act="back">Zurücknehmen</button>' : state === "play" ? '<button data-act="tip">Tipp</button>' : ""}<button data-act="again">Von vorn</button><button data-act="list">Zur Übersicht</button>`;
+  }
+  async function done(text) { state = "done"; note = `<span class="result">Geschafft!</span> ${text}`; draw(); try { await rpc("learn_result", { p_line: id, p_ok: !helped }); } catch (e) { toast(e.message); } }
+  function ended() {
+    if (!c.isGameOver()) return false;
+    const mate = c.isCheckmate(), won = mate && c.turn() !== me;
+    if (win ? won : !mate || won) { done(win ? "Schachmatt!" : "Das ist remis."); return true; }
+    state = "bad"; note = mate ? "<b>Das ist leider matt.</b>" : c.isStalemate() ? "<b>Patt!</b> Der Gegner hat keinen erlaubten Zug, steht aber nicht im Schach. Das ist nur remis." : "<b>Das ist nur remis.</b>"; draw(); return true;
+  }
+  async function mine(from, to, promotion) {
+    c.move({ from, to, promotion }); hint = null; note = ""; n++; state = "wait"; const my = ++turn, ok = () => alive && my === turn; draw(); if (ended()) return;
+    try {
+      const r = await analyse(c.fen(), { depth: 16, movetime: 700, alive: ok }); if (!ok() || !r) return;
+      const mineNow = 100 - chance(r.lines[0]);
+      if (win ? mineNow < 75 : mineNow < 25) { state = "bad"; const x = new Chess(c.fen()); note = `<b>Vorsicht, damit ist ${win ? "der Gewinn" : "das Remis"} weg.</b> Der Gegner spielt ${esc(fmt(x.move(uci(r.best)).san))}. Nimm den Zug zurück und versuch es anders.`; draw(); return; }
+      await new Promise((f) => setTimeout(f, 350)); if (!ok()) return;
+      c.move(uci(r.best)); state = "play"; if (ended()) return;
+      if (!win && n >= 15) return done("Du hast 15 Züge lang gehalten, das ist remis.");
+      draw();
+    } catch (e) { toast(e.message); }
+  }
+  $("aside", view).onclick = async (e) => { const a = e.target.closest("button")?.dataset.act;
+    if (a === "list") location.hash = "#/aufgaben";
+    if (a === "again") { turn++; c = new Chess(g.fen); state = "play"; note = ""; hint = null; helped = false; n = 0; draw(); }
+    if (a === "back") { turn++; helped = true; do c.undo(); while (c.turn() !== me); state = "play"; note = ""; n--; draw(); }
+    if (a === "tip" && state === "play") { helped = true; const my = turn, fen = c.fen(), r = await analyse(fen, { depth: 18, movetime: 900, alive: () => alive && my === turn }).catch((x) => toast(x.message)); if (!r || my !== turn || !alive) return; const l = r.lines[0], x = new Chess(fen); hint = [l.move.slice(0, 2), l.move.slice(2, 4)]; note = `<b>Tipp:</b> ${esc(fmt(x.move(uci(l.move)).san))}. ${l.mate ? "" : esc(whyGood(fen, l))}`; draw(); } };
+  draw(); return () => { alive = false; board.destroy(); };
+}

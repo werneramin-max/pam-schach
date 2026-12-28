@@ -5,7 +5,11 @@ import { createBoard, NAMES } from "./board.js";
 import { analyse } from "./engine.js";
 import { BOTS, botMove } from "./bots.js";
 import { OPENINGS } from "./openings.js";
-import { german, judge, whyGood, analyseGame } from "./coach.js";
+import { judge, whyGood } from "./coach.js";
+import { words, wordy, german, fmt, fmtText } from "./notation.js";
+import { showAnalysis } from "./analysis.js";
+import { settingsView } from "./settings.js";
+import { tasksView, taskView, endgameView } from "./tasks.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
@@ -33,10 +37,10 @@ const link = (hash) => location.href.split("#")[0] + hash;
 function nav() {
   const at = location.hash;
   $("#nav").innerHTML = `<a class="brand" href="#/"><img src="icon-192.png" alt="">Pam Schach</a>
-    <nav aria-label="Hauptmenü">${session ? `<a href="#/" ${/^(#\/)?$/.test(at) ? 'aria-current="page"' : ""}>Spielen</a><a href="#/bots" ${/^#\/bot/.test(at) ? 'aria-current="page"' : ""}>Bots</a><a href="#/lernen" ${/^#\/lernen/.test(at) ? 'aria-current="page"' : ""}>Lernen</a><a href="#/rangliste" ${at === "#/rangliste" ? 'aria-current="page"' : ""}>Rangliste</a>` : ""}</nav>
-    <button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? '<button id="out">Abmelden</button>' : ""}`;
+    <nav aria-label="Hauptmenü">${session ? `<a href="#/" ${/^(#\/)?$/.test(at) ? 'aria-current="page"' : ""}>Spielen</a><a href="#/bots" ${/^#\/bot/.test(at) ? 'aria-current="page"' : ""}>Bots</a><a href="#/lernen" ${/^#\/lernen/.test(at) ? 'aria-current="page"' : ""}>Lernen</a><a href="#/aufgaben" ${/^#\/aufgaben/.test(at) ? 'aria-current="page"' : ""}>Aufgaben</a><a href="#/rangliste" ${at === "#/rangliste" ? 'aria-current="page"' : ""}>Rangliste</a>` : ""}</nav>
+    <button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? '<button id="set">Einstellungen</button>' : ""}`;
   $("#theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("pam-theme", t); nav(); };
-  if (session) $("#out").onclick = () => sb.auth.signOut();
+  if (session) $("#set").onclick = () => { location.hash = "#/einstellungen"; };
 }
 
 // ---------- Anmelden ----------
@@ -134,27 +138,20 @@ async function rankView() {
 
 // ---------- Gemeinsames fuer alle Partien ----------
 const CONTROLS = `<div class="btns" style="margin-bottom:.75rem"><button data-go="start" aria-label="Zum Anfang">⏮</button><button data-go="-1" aria-label="Ein Zug zurück">◀</button><button data-go="1" aria-label="Ein Zug vor">▶</button><button data-go="end" aria-label="Zur aktuellen Stellung">⏭</button><button id="flip">Drehen</button></div>`;
+// In der Zugliste steht statt des Buchstabens die Figur selbst, wenn "Züge in Worten" an ist.
+function short(san, i) {
+  if (!wordy()) return esc(german(san));
+  if (san.startsWith("O-O")) return `Rochade${san.startsWith("O-O-O") ? " lang" : ""}`;
+  const end = san.endsWith("#") ? " Matt" : san.endsWith("+") ? " Schach" : "", core = san.replace(/[+#]/, ""), fig = /^[NBRQK]/.test(core) ? core[0].toLowerCase() : "", up = core.split("=")[1];
+  return `${fig ? piece(fig, i % 2 ? "b" : "w") : ""}${esc((fig ? core.slice(1) : core).replace(/=.*/, "").replace("x", " × "))}${up ? ` = ${piece(up.toLowerCase(), i % 2 ? "b" : "w")}` : ""}${end ? `<small>${end}</small>` : ""}`;
+}
 function drawMoves(moves, shown) {
-  const list = moves.map((m, i) => `${i % 2 ? "" : `<span>${i / 2 + 1}.</span>`}<button data-ply="${i + 1}" class="${i + 1 === shown ? "cur" : ""}">${esc(german(m))}</button>`).join("");
-  const mv = $(".moves"); if (mv.dataset.k === list) return;
-  mv.innerHTML = list; mv.dataset.k = list; const cur = $(".cur", mv); if (cur) mv.scrollTop = cur.offsetTop - mv.offsetTop - mv.clientHeight / 2;
+  const list = moves.map((m, i) => `${i % 2 ? "" : `<span>${i / 2 + 1}.</span>`}<button data-ply="${i + 1}" class="${i + 1 === shown ? "cur" : ""}" aria-label="${esc(words(m))}" title="${esc(words(m))}">${short(m, i)}</button>`).join("");
+  const mv = $(".moves"); const k = `${shown}|${moves}`; if (mv.dataset.k === k) return;
+  mv.innerHTML = list; mv.dataset.k = k; const cur = $(".cur", mv); if (cur) mv.scrollTop = cur.offsetTop - mv.offsetTop - mv.clientHeight / 2;
 }
 const replay = (moves) => { const c = new Chess(), out = [{ fen: c.fen() }]; for (const m of moves) { const x = c.move(m); out.push({ fen: c.fen(), from: x.from, to: x.to }); } return out; };
 const goTo = (d, shown, len) => d.ply ? +d.ply : d.go === "start" ? 0 : d.go === "end" ? len : shown + +d.go;
-
-// Der Coach sieht die beendete Partie durch und zeigt die wichtigsten Fehler von "me".
-async function showAnalysis(el, moves, me, go, alive) {
-  el.innerHTML = '<h2 style="margin-top:1rem">Der Coach sieht sich die Partie an</h2><progress max="1" value="0"></progress>';
-  try {
-    const all = await analyseGame(moves, (x) => { $("progress", el).value = x; }, alive);
-    if (!all) return;
-    const mine = all.filter((m) => (m.ply % 2 === 0) === (me === "w")), count = (g) => mine.filter((m) => m.grade === g).length;
-    const top = mine.filter((m) => m.grade).sort((a, b) => b.loss - a.loss).slice(0, 5).sort((a, b) => a.ply - b.ply);
-    el.innerHTML = `<h2 style="margin-top:1rem">Deine wichtigsten Stellen</h2><p class="small muted">${mine.length} Züge: ${count("Patzer")} Patzer, ${count("Fehler")} Fehler, ${count("Ungenau")} Ungenauigkeiten.</p>
-      ${top.map((m) => `<button class="spot" data-ply="${m.ply}"><b class="${m.grade === "Ungenau" ? "" : "loss"}">${Math.floor(m.ply / 2) + 1}${m.ply % 2 ? "…" : "."} ${esc(german(m.san))}: ${m.grade}</b><span>${esc(m.text)}</span></button>`).join("") || "<p>Keine groben Fehler. Stark gespielt!</p>"}
-      ${top.length ? '<p class="small muted">Klick auf eine Stelle, um die Stellung davor zu sehen. Findest du den besseren Zug?</p>' : ""}`;
-  } catch (e) { el.innerHTML = `<p class="loss">${esc(e.message)}</p>`; }
-}
 
 // ---------- Bots ----------
 const botKey = () => `pam-bot-${session.user.id}`;
@@ -184,16 +181,16 @@ function botView(g = loadBot()) {
   leave();
   if (!g) { location.hash = "#/bots"; return; }
   const bot = BOTS[g.level - 1], me = g.color, own = !g.saved;
-  let positions = replay(g.moves), shown = g.moves.length, flipped = false, alive = true, hint = null, turnId = 0, before = null, saving = false, waiting = false;
+  let positions = replay(g.moves), shown = g.moves.length, flipped = false, alive = true, hint = null, turnId = 0, before = null, saving = false, waiting = false, over = null, arrows = null;
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
     <aside class="panel"><h2>${g.placement ? "Einstufung" : "Übungspartie"}</h2><div id="status" aria-live="polite"></div><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div><div id="analysis"></div></aside></div>`;
   const board = createBoard($(".board"), mine);
   const last = () => positions.at(-1).fen, turn = () => (g.moves.length % 2 ? "b" : "w");
-  const talk = (html) => { waiting = false; $("#talk").innerHTML = html ? `<div class="talk">${html}</div>` : ""; };
+  const talk = (html) => { waiting = false; arrows = null; $("#talk").innerHTML = html ? `<div class="talk">${html}</div>` : ""; };
   const save = () => { if (own) storeBot(g); };
   function draw() {
     const white = (me === "w") !== flipped, names = { [me]: "Du", [me === "w" ? "b" : "w"]: `${bot.name} <span class="muted">etwa ${bot.elo}</span>` };
-    board.set({ ...positions[shown], white, me, hint, movable: !g.over && turn() === me && shown === g.moves.length });
+    board.set(over ? { ...over, white, me } : { ...positions[shown], white, me, hint, arrows, movable: !g.over && turn() === me && shown === g.moves.length, premove: !g.over && turn() !== me && shown === g.moves.length });
     $("#top").innerHTML = `<div class="name">${names[white ? "b" : "w"]}</div>`; $("#bottom").innerHTML = `<div class="name">${names[white ? "w" : "b"]}</div>`;
     $("#status").innerHTML = g.over ? `<p class="result">${esc(g.text)}</p>${g.note ? `<p>${esc(g.note)}</p>` : ""}` : `<p>${turn() === me ? "<b>Du bist am Zug.</b>" : waiting ? "Du entscheidest: zurücknehmen oder weiter?" : `${bot.name} überlegt …`}</p>`;
     const acts = g.over ? `<button class="main" data-act="analyse">Partie analysieren</button>${own && !g.saved ? '<button data-act="save">Ergebnis speichern</button>' : ""}<button data-act="bots">Zu den Bots</button>`
@@ -239,8 +236,8 @@ function botView(g = loadBot()) {
       const b = old ?? await analyse(fen, { depth: 12, movetime: 800, alive: ok }), a = ok() && await analyse(last(), { depth: 12, movetime: 800, alive: ok });
       if (!ok()) return;
       const j = judge(fen, g.moves.at(-1), b, a);
-      if (j.loss >= 14) { talk(`<b>Coach: Schau noch einmal hin.</b><p>${esc(j.text.split(" Besser war")[0])}</p><div class="btns"><button class="main" data-act="back">Zurücknehmen</button><button data-act="go">Trotzdem weiter</button></div>`); waiting = true; draw(); return; }
-      if (j.grade) talk(`<b>Coach:</b> ${esc(german(j.best))} war etwas genauer. ${esc(whyGood(fen, b.lines[0]))}`);
+      if (j.loss >= 14) { talk(`<b>Coach: Schau noch einmal hin.</b><p>${esc(j.bad)}</p><div class="btns"><button class="main" data-act="back">Zurücknehmen</button><button data-act="go">Trotzdem weiter</button></div>`); waiting = true; if (j.arrows.reply) arrows = [{ from: j.arrows.reply[0], to: j.arrows.reply[1], c: "r" }]; draw(); return; }
+      if (j.grade) talk(`<b>Coach:</b> ${esc(fmt(j.best))} war etwas genauer. ${esc(j.good)}`);
     } catch (e) { if (ok()) toast(e.message); }
     if (ok()) think();
   }
@@ -250,11 +247,11 @@ function botView(g = loadBot()) {
     if (!r || id !== turnId) return; before = r; shown = g.moves.length;
     const l = r.lines[0], from = l.move.slice(0, 2), to = l.move.slice(2, 4);
     if (!hint) { hint = [from]; talk(`<b>Coach:</b> Schau dir die markierte Figur auf ${from} an. Noch ein Klick auf „Tipp“ zeigt den Zug.`); }
-    else { hint = [from, to]; const c = new Chess(last()); talk(`<b>Coach:</b> ${esc(german(c.move({ from, to, promotion: l.move[4] }).san))}. ${esc(whyGood(last(), l))}`); }
+    else { hint = [from, to]; const c = new Chess(last()); talk(`<b>Coach:</b> ${esc(fmt(c.move({ from, to, promotion: l.move[4] }).san))}. ${esc(whyGood(last(), l))}`); }
     draw();
   }
   function back() { do g.moves.pop(); while (g.moves.length && turn() !== me); positions = positions.slice(0, g.moves.length + 1); shown = g.moves.length; hint = null; talk(""); save(); draw(); think(); }
-  const go = (n) => { shown = Math.max(0, Math.min(g.moves.length, n)); draw(); };
+  const go = (n) => { over = null; shown = Math.max(0, Math.min(g.moves.length, n)); draw(); };
   view.onclick = null;
   $("aside").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
     if (b.id === "flip") { flipped = !flipped; draw(); }
@@ -265,7 +262,7 @@ function botView(g = loadBot()) {
     if (d.act === "coach") { g.coach = !g.coach; talk(""); hint = null; save(); draw(); think(); }
     if (d.act === "save") run(b, upload);
     if (d.act === "bots") location.hash === "#/bots" ? route() : (location.hash = "#/bots");
-    if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, go, () => alive); }
+    if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive); }
     if (d.act === "resign") { if (!g.moves.length) { storeBot(null); location.hash = "#/bots"; } else if (confirm("Partie wirklich aufgeben?")) finish(0, "Aufgabe"); } };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys);
@@ -282,7 +279,7 @@ async function learnView() {
     <section class="panel"><p>Lerne eine Variante erst mit Erklärungen, dann aus dem Kopf. Was sitzt, kommt nach 1, 3, 7, 14 und 30 Tagen wieder dran.</p>
       ${due.length ? `<button class="main" data-to="#/lernen/${due[0].id}/ueben">${due.length === 1 ? "1 Variante" : `${due.length} Varianten`} wiederholen</button>` : '<p class="muted" style="margin:0">Gerade ist nichts zu wiederholen. Such dir etwas Neues aus.</p>'}</section>
     ${OPENINGS.map((o) => `<section class="panel"><div class="row" style="padding-top:0"><div class="face" style="--h:${o.color === "w" ? 330 : 205}" aria-hidden="true">${piece(o.icon, o.color)}</div><div class="grow"><h2 style="margin:0">${o.name}</h2><div class="small muted">Du spielst ${o.color === "w" ? "Weiß" : "Schwarz"}, ${o.start}. ${o.lines.filter((l) => st[l.id]?.box > 0).length} von ${o.lines.length} sitzen.</div></div></div><p>${o.text}</p>
-      ${o.lines.map((l) => `<div class="row"><div class="grow"><b>${l.name}</b><div class="small muted">${l.text}</div><div class="small ${st[l.id]?.box > 0 && !st[l.id].due ? "win" : ""}">${label(st[l.id])}</div></div><button data-to="#/lernen/${l.id}" aria-label="${l.name} lernen">Lernen</button><button data-to="#/lernen/${l.id}/ueben" aria-label="${l.name} üben">Üben</button></div>`).join("")}</section>`).join("")}`;
+      ${o.lines.map((l) => `<div class="row"><div class="grow"><b>${fmtText(l.name)}</b><div class="small muted">${fmtText(l.text)}</div><div class="small ${st[l.id]?.box > 0 && !st[l.id].due ? "win" : ""}">${label(st[l.id])}</div></div><button data-to="#/lernen/${l.id}" aria-label="${l.name} lernen">Lernen</button><button data-to="#/lernen/${l.id}/ueben" aria-label="${l.name} üben">Üben</button></div>`).join("")}</section>`).join("")}`;
   view.onclick = (e) => { const t = e.target.closest("[data-to]")?.dataset.to; if (t) location.hash = t; };
   leave = () => { view.onclick = null; };
 }
@@ -293,14 +290,14 @@ function lessonView(id, drill) {
   const { o, line } = found, sans = line.moves.map((m) => m.san), positions = replay(sans), me = o.color;
   let at = 0, shown = 0, wrong = 0, tries = 0, alive = true, flipped = false, note = "", timer, saved = "";
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
-    <aside class="panel"><h2>${o.name}: ${line.name}</h2><p class="small muted">${drill ? "Aus dem Kopf" : "Mit Erklärung"}</p><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div></aside></div>`;
+    <aside class="panel"><h2>${o.name}: ${fmtText(line.name)}</h2><p class="small muted">${drill ? "Aus dem Kopf" : "Mit Erklärung"}</p><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div></aside></div>`;
   const mineNow = () => at < sans.length && (at % 2 === 0) === (me === "w"), over = () => at === sans.length;
-  const mv = (i) => new Chess(positions[i].fen).move(sans[i]), say = (i) => `<b>${Math.floor(i / 2) + 1}${i % 2 ? "…" : "."} ${esc(german(sans[i]))}</b> ${line.moves[i].text}`;
+  const mv = (i) => new Chess(positions[i].fen).move(sans[i]), say = (i) => `<b>${Math.floor(i / 2) + 1}${i % 2 ? "…" : "."} ${esc(fmt(sans[i]))}</b> ${fmtText(line.moves[i].text)}`;
   const board = createBoard($(".board"), (from, to, promotion) => {
     const m = mv(at), x = new Chess(positions[at].fen).move({ from, to, promotion });
     if (x.san !== m.san) {
       wrong++; tries++;
-      note = drill ? `<b>Nicht ${esc(german(x.san))}.</b> ${tries > 1 ? `Hier kommt ${esc(german(m.san))}. ${line.moves[at].text}` : `Versuch es noch einmal. Tipp: Es zieht ${m.piece === "q" ? "die" : "der"} ${NAMES[m.piece]}.`}` : `<b>In dieser Variante kommt ${esc(german(m.san))}.</b> ${line.moves[at].text}`;
+      note = drill ? `<b>Nicht ${esc(fmt(x.san))}.</b> ${tries > 1 ? `Hier kommt ${esc(fmt(m.san))}. ${fmtText(line.moves[at].text)}` : `Versuch es noch einmal. Tipp: Es zieht ${m.piece === "q" ? "die" : "der"} ${NAMES[m.piece]}.`}` : `<b>In dieser Variante kommt ${esc(fmt(m.san))}.</b> ${fmtText(line.moves[at].text)}`;
       draw(); return;
     }
     note = drill ? "" : say(at); step();
@@ -320,7 +317,7 @@ function lessonView(id, drill) {
     board.set({ ...positions[shown], white, me, movable: !!m, hint: m && (!drill || tries > 1) ? [m.from, m.to] : null });
     const names = { [me]: "Du", [me === "w" ? "b" : "w"]: "Gegner" };
     $("#top").innerHTML = `<div class="name">${names[white ? "b" : "w"]}</div>`; $("#bottom").innerHTML = `<div class="name">${names[white ? "w" : "b"]}</div>`;
-    const ask = m ? (drill ? "<b>Welcher Zug kommt hier?</b>" : `<b>Spiel jetzt ${esc(german(m.san))}.</b> ${line.moves[at].text}`) : "";
+    const ask = m ? (drill ? "<b>Welcher Zug kommt hier?</b>" : `<b>Spiel jetzt ${esc(fmt(m.san))}.</b> ${fmtText(line.moves[at].text)}`) : "";
     const end = over() ? `<p class="result">${!drill ? "Geschafft!" : wrong ? `${wrong} Fehler. Probier es gleich noch einmal.` : "Fehlerfrei!"}</p>${saved ? `<p>${saved}</p>` : ""}` : "";
     const past = !live && shown > 0 ? say(shown - 1) : "", before = tries || (!drill && note) ? note : "";
     $("#talk").innerHTML = `<div class="talk">${past || [before, tries && !drill ? "" : ask, end].filter(Boolean).join('<div style="height:.6rem"></div>')}</div>`;
@@ -349,7 +346,7 @@ function lessonView(id, drill) {
 
 // ---------- Partie ----------
 async function gameView(id) {
-  let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0;
+  let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0, over = null;
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
     <aside class="panel"><h2 id="info">&nbsp;</h2><div id="status" aria-live="polite"></div><div class="moves"></div>
     ${CONTROLS}<div class="btns" id="acts"></div><div id="analysis"></div></aside></div>`;
@@ -358,7 +355,7 @@ async function gameView(id) {
   const canMove = () => g.status === "active" && turn() === me && shown === g.moves.length && !pending;
 
   function accept(n) {
-    const first = !g, was = g?.moves.length, over = g && g.status === "active" && n.status !== "active";
+    const first = !g, was = g?.moves.length, ended = g && g.status === "active" && n.status !== "active";
     offset = Date.parse(n.now) - Date.now(); g = n; me = session.user.id === g.white ? "w" : "b";
     if (first || was !== g.moves.length || chess.history().length !== g.moves.length) {
       const live = first || shown >= Math.min(was, g.moves.length) || pending;
@@ -366,7 +363,7 @@ async function gameView(id) {
       for (const m of g.moves) { const x = chess.move(m); positions.push({ fen: chess.fen(), from: x.from, to: x.to }); }
       if (live) shown = g.moves.length;
     }
-    if (over) toast(resultText());
+    if (ended) toast(resultText());
     draw();
   }
   function resultText() {
@@ -376,7 +373,7 @@ async function gameView(id) {
   }
   function draw() {
     const p = positions[shown], asWhite = white();
-    board.set({ ...p, white: asWhite, me, movable: canMove() });
+    board.set(over ? { ...over, white: asWhite, me } : { ...p, white: asWhite, me, movable: canMove(), premove: g.status === "active" && !canMove() && shown === positions.length - 1 });
     const who = (col) => { const n = col === "w" ? "white" : "black", delta = g[n + "_delta"]; return `<div class="name">${esc(g[n + "_name"])} <span class="muted">${g[n + "_now"] ?? ""}</span>${deltaHtml(delta)}</div>${g.base_ms ? `<div class="clock" data-c="${col}"></div>` : ""}`; };
     $("#top").innerHTML = who(asWhite ? "b" : "w"); $("#bottom").innerHTML = who(asWhite ? "w" : "b");
     $("#info").textContent = kind(g);
@@ -421,14 +418,14 @@ async function gameView(id) {
     chess = new Chess(); positions.length = ply + 1; shown = ply; pending = false; g.moves.length = ply;
     if (alive) { while (busy) await new Promise((r) => setTimeout(r, 30)); await refresh(); if (alive) draw(); }
   }
-  const go = (n) => { if (pending || !g) return; shown = Math.max(0, Math.min(g.moves.length, n)); draw(); };
+  const go = (n) => { if (pending || !g) return; shown = Math.max(0, Math.min(g.moves.length, n)); over = null; draw(); };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys);
   $("aside").onclick = (e) => { const b = e.target.closest("button"); if (!b || !g) return; const d = b.dataset;
     if (b.id === "flip") { flipped = !flipped; draw(); }
     if (d.ply || d.go) go(goTo(d, shown, g.moves.length));
     if (d.act === "home") location.hash = "#/";
-    else if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, go, () => alive); }
+    else if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive); }
     else if (d.act && (d.act !== "resign" || g.moves.length < 2 || confirm("Partie wirklich aufgeben?"))) run(b, () => act(d.act)); };
   const t1 = setInterval(tick, 100), t2 = setInterval(() => { if (!g || g.status === "active") refresh(); }, 2000);
   const ch = sb.channel(`game-${id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "games", filter: `id=eq.${id}` }, refresh).subscribe();
@@ -450,6 +447,13 @@ async function route() {
     else if (page === "bot") botView();
     else if (page === "lernen" && arg) lessonView(arg, mode === "ueben");
     else if (page === "lernen") await learnView();
+    else if (page === "einstellungen") leave = settingsView(view, () => sb.auth.signOut());
+    else if (page === "aufgaben") {
+      const ctx = { view, rpc, toast, piece }, here = location.hash;
+      view.innerHTML = '<p class="muted">Wird geladen …</p>';
+      const end = await (!arg ? tasksView(ctx) : arg.startsWith("e-") ? endgameView(ctx, arg) : taskView(ctx, arg));
+      if (location.hash === here) leave = end; else end();
+    }
     else homeView();
   } catch (e) { view.innerHTML = `<div class="panel auth"><p class="loss">${esc(e.message)}</p><a href="#/">Zur Startseite</a></div>`; }
 }

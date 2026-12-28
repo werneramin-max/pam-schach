@@ -49,8 +49,14 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   await start(""); await mv(a, "e2", "e4"); await mv(b, "e7", "e5"); await a.click("text=Remis anbieten"); await b.click("text=Remis annehmen"); await a.waitForSelector("text=Remis: Einigung"); console.log("ok Remis, ohne Zeitlimit");
   // Umwandlung, en passant
   await start(); for (const [i, m] of ["e2e4", "a7a6", "e4e5", "d7d5", "e5d6", "a6a5", "d6c7", "a5a4"].entries()) await mv(i % 2 ? b : a, m.slice(0, 2), m.slice(2));
-  await a.waitForSelector("text=Du bist am Zug."); await a.click("[data-sq=c7]"); await a.click("[data-sq=b8]"); await a.click("[data-p=n]"); await b.waitForSelector("text=cxb8=S"); console.log("ok en passant und Umwandlung");
-  await b.reload(); await b.waitForSelector("text=cxb8=S"); await b.click("text=Aufgeben"); await a.waitForSelector("text=Du hast gewonnen: Aufgabe"); console.log("ok Neuladen und Aufgeben");
+  await a.waitForSelector("text=Du bist am Zug."); await a.click("[data-sq=c7]"); await a.click("[data-sq=b8]"); await a.click("[data-p=n]"); await b.waitForSelector("[aria-label='c-Bauer schlägt auf b8 und wird ein Springer']"); console.log("ok en passant und Umwandlung");
+  await b.reload(); await b.waitForSelector("[aria-label='c-Bauer schlägt auf b8 und wird ein Springer']"); await b.click("text=Aufgeben"); await a.waitForSelector("text=Du hast gewonnen: Aufgabe"); console.log("ok Neuladen und Aufgeben");
+  // Premove: Ben zieht vor, der Zug kommt sofort nach Annas Zug. Ein unmoeglicher Premove verfaellt.
+  await start(); await b.waitForSelector("text=Dein Gegner ist am Zug."); await b.click("[data-sq=e7]"); await b.click("[data-sq=e5].pto"); assert.equal(await b.locator(".sq.pre").count(), 2);
+  await mv(a, "e2", "e4"); await a.waitForSelector("[data-sq=e5] svg"); assert.equal(await b.locator(".sq.pre").count(), 0); console.log("ok Premove");
+  await b.waitForSelector("text=Dein Gegner ist am Zug."); await b.click("[data-sq=e5]"); await b.click("[data-sq=d4].pto"); await mv(a, "g1", "f3"); await b.waitForSelector("text=Du bist am Zug."); await b.waitForTimeout(400); assert.equal(await b.locator(".sq.pre").count(), 0); await b.waitForSelector("[data-sq=e5] svg");
+  await b.mouse.move(...await box(b, "g8")); await b.mouse.down({ button: "right" }); await b.mouse.move(...await box(b, "f6")); await b.mouse.up({ button: "right" }); assert.equal(await b.locator(".arrows line").count(), 1); await b.screenshot({ path: out + "/pfeil.png" }); await b.click("[data-sq=a4]"); assert.equal(await b.locator(".arrows").count(), 0); console.log("ok unmoeglicher Premove verfaellt, Pfeile");
+  await b.click("text=Aufgeben"); await a.waitForSelector("text=Du hast gewonnen: Aufgabe");
   // Einladung per Link
   await a.goto(U + "#/"); await a.waitForSelector("#hello:has-text('Anna')"); await a.click("#new button"); await a.waitForSelector("text=Einladung per Link");
   const id = sql("select id from challenges where status='open'"); await b.goto(U + "#/duell/" + id); await b.click("text=Partie starten"); await b.waitForSelector(".board .sq"); await b.click("text=Abbrechen"); await b.waitForSelector("text=Partie abgebrochen"); console.log("ok Einladung per Link, Abbruch");
@@ -58,6 +64,6 @@ const sql = (q) => execSync(`psql ${DB} -qAt -c "${q}"`).toString().trim();
   await a.goto(U + "#/rangliste"); await a.waitForSelector("tr.me"); await a.screenshot({ path: out + "/rang.png" });
   const m = await br.newContext({ viewport: { width: 390, height: 844 }, storageState: await b.context().storageState() }), mp = await m.newPage(); await mp.goto(U + "#/partie/" + sql("select id from games order by created_at limit 1")); await mp.waitForSelector(".result"); await mp.screenshot({ path: out + "/handy.png" });
   assert.equal(await mp.evaluate(() => document.documentElement.scrollWidth), 390);
-  await a.click("text=Abmelden"); await a.fill("[name=email]", "Anna@t.de"); await a.fill("[name=password]", "falsch"); await a.click("form button"); await a.waitForSelector("text=stimmt nicht"); await a.fill("[name=password]", "geheim123"); await a.click("form button"); await a.waitForSelector("tr.me"); console.log("ok Ab- und Anmelden");
+  await a.click("text=Einstellungen"); await a.click("text=Abmelden"); await a.fill("[name=email]", "Anna@t.de"); await a.fill("[name=password]", "falsch"); await a.click("form button"); await a.waitForSelector("text=stimmt nicht"); await a.fill("[name=password]", "geheim123"); await a.click("form button"); await a.waitForSelector("text=Deine Figuren"); console.log("ok Ab- und Anmelden");
   assert.deepEqual(errs, []); console.log("ALLES OK"); await br.close();
 })().catch((e) => { console.error(e); process.exit(1); });

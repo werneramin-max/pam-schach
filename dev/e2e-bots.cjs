@@ -14,14 +14,13 @@ const U = "http://localhost:8080/", out = process.argv[3];
   // Dame einstellen: vorbereitete Stellung, Coach muss warnen, Bot wartet
   const set = async (moves, extra = {}) => { await p.goto(U + "#/bots"); await p.waitForSelector("text=Übungspartie"); await p.evaluate(([m, x]) => { const k = Object.keys(localStorage).find((k) => k.startsWith("pam-bot-")); localStorage.setItem(k, JSON.stringify({ id: crypto.randomUUID(), level: 1, color: "w", coach: true, placement: false, moves: m, ...x })); }, [moves, extra]); await p.goto(U + "#/bot"); await p.waitForSelector("text=Du bist am Zug."); };
   await set(["e4", "e5", "Qh5", "Nc6"]); await mv("h5", "g5"); await p.waitForSelector("text=Schau noch einmal hin"); console.log("ok Warnung:", await p.textContent("#talk"));
-  await p.waitForSelector("text=Du entscheidest"); assert.match(await p.textContent("#talk"), /Dxg5.*die Dame/); await p.screenshot({ path: out + "/coach.png" });
+  await p.waitForSelector("text=Du entscheidest"); assert.match(await p.textContent("#talk"), /Dame.*ungedeckt.*mit der Dame/); await p.screenshot({ path: out + "/coach.png" });
   await p.click("#talk [data-act=back]"); await p.waitForSelector("[data-sq=h5] svg"); assert.equal(await p.locator(".moves button").count(), 4); console.log("ok Zurücknehmen");
   await p.reload(); await p.waitForSelector("[data-sq=h5] svg"); console.log("ok Partie überlebt Neuladen");
   await p.click("[data-act=coach]"); assert.equal(await p.locator("[data-act=tip]").count(), 0); await mv("f1", "c4"); await p.waitForFunction(() => document.querySelectorAll(".moves button").length === 6); console.log("ok Coach aus, Bot zieht");
   // Matt und Analyse
   await set(["e4", "e5", "Qh5", "Nc6", "Qg5", "a6", "Qh5", "a5", "Bc4", "Nf6"]); await mv("h5", "f7"); await p.waitForSelector("text=Du hast gewonnen: Schachmatt");
-  await p.click("[data-act=analyse]"); await p.waitForSelector("text=Deine wichtigsten Stellen", { timeout: 40000 }); console.log("ok Analyse:", (await p.locator(".spot").allTextContents()).join(" | "));
-  await p.click(".spot >> nth=0"); await p.screenshot({ path: out + "/analyse.png", fullPage: true });
+  await p.click("[data-act=analyse]"); await p.waitForSelector("text=Das kannst du verbessern", { timeout: 40000 }); await p.click(".spot button >> nth=0"); await p.waitForSelector("text=Was ist passiert?"); assert.equal(await p.locator(".arrows line").count(), 2); console.log("ok Analyse:", await p.textContent(".why")); await p.screenshot({ path: out + "/analyse.png", fullPage: true }); await p.click("[data-play=bad]"); await p.waitForSelector("#cap:has-text('2. Gegner')");
   // Einstufung: kein Coach, zwei Niederlagen ergeben 500
   for (const n of [1, 2]) {
     await p.goto(U + "#/bots"); await p.click("[data-place]"); await p.waitForSelector("text=Einstufung"); assert.equal(await p.locator("[data-act=tip],[data-act=coach],[data-act=back]").count(), 0);

@@ -5,7 +5,7 @@ Schach-App für eingeladene Leute: Konten, Live-Partien, Elo und Rangliste.
 ## Einrichten
 
 1. **Supabase:** Neues Projekt auf supabase.com anlegen, Region in Europa. Das Datenbank-Passwort gut aufheben.
-2. **Datenbank:** Im *SQL Editor* den Inhalt von `supabase/schema.sql` einfügen und einmal ausführen. Unten erscheint der erste Einladungscode. Er wird nicht verschickt, also notieren. Danach genauso `supabase/etappe-2.sql` und `supabase/etappe-3.sql` ausführen.
+2. **Datenbank:** Im *SQL Editor* den Inhalt von `supabase/schema.sql` einfügen und einmal ausführen. Unten erscheint der erste Einladungscode. Er wird nicht verschickt, also notieren. Danach genauso `etappe-2.sql`, `etappe-3.sql` und `etappe-4.sql` ausführen.
 3. **Zugprüfung:** Unter *Edge Functions* eine neue Funktion mit dem Namen `move` im Editor anlegen, `supabase/functions/move/index.ts` einfügen und veröffentlichen. In den Einstellungen der Funktion die JWT-Prüfung ausschalten, die Funktion prüft die Anmeldung selbst.
 4. **E-Mail-Bestätigung:** Unter *Authentication*, Anbieter *Email*, „Confirm email“ ausschalten. Der Einladungscode schützt die Registrierung, und der eingebaute Mailversand ist stark begrenzt.
 5. **Adresse eintragen:** Projekt-URL und öffentlichen Schlüssel („publishable“ oder „anon“) in `site/config.js` eintragen. Nie den „secret“- oder „service_role“-Schlüssel.
@@ -13,7 +13,7 @@ Schach-App für eingeladene Leute: Konten, Live-Partien, Elo und Rangliste.
 
 ## Noch nicht enthalten
 
-Taktik- und Endspielaufgaben, Freundesliste, „Passwort vergessen“.
+Freundesliste, „Passwort vergessen“.
 
 ## Bots und Coach
 
@@ -22,3 +22,7 @@ Bots, Tipps und Analyse rechnet Stockfish.js (GPL-3.0, `site/vendor/stockfish`) 
 ## Testen
 
 `cd dev && npm ci`, dann `PGRST=/pfad/zu/postgrest ./start.sh` (braucht Postgres, läuft als root) und in einem zweiten Terminal `node e2e.cjs <Einladungscode> <Bilderordner>` (braucht Playwright). `dev/server.mjs` ist eine Attrappe nur für lokale Tests.
+
+## Aufgaben
+
+`site/tasks.json` stammt aus `dev/make-tasks.mjs`: Schwache Bots spielen gegeneinander, die Engine sucht Stellungen mit genau einem guten Zug.
