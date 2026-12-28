@@ -1,10 +1,9 @@
 import { Chess } from "./vendor/chess.js";
 import { piece } from "./pieces.js";
-import { BOTS } from "./bots.js";
+import { BOTS, LADDER, BOT_PIECE } from "./bots.js";
 import { style } from "./skin.js";
 // Startseite in beiden Stilen. "Brett zuerst": Brett und Auswahl mit drei Reitern. "Café Pam": ein Raum, dazu das Gaestebuch.
 // Der Raum hat immer gleich viele Tische. Weitere Partien liegen hinter Nummernschildern, alles Uebrige steht im Gaestebuch.
-export const BOT_PIECE = "pnbrnqk";
 const FEN = new Chess().fen(), CHIPS = 4, TILES = 3;
 const face = (name) => "kbnrq"[[...(name ?? "")].reduce((n, c) => n + c.charCodeAt(0), 0) % 5];
 export function still(p, white = true) { // Brett nur zum Ansehen
@@ -18,7 +17,7 @@ export function still(p, white = true) { // Brett nur zum Ansehen
 const position = (moves) => { const c = new Chess(); let x; for (const m of moves) x = c.move(m); return { fen: c.fen(), from: x?.from, to: x?.to }; };
 const seg = (name, title, all, now) => `<fieldset class="seg"><legend>${title}</legend>${all.map(([v, t, long]) => `<label><input type="radio" name="${name}" value="${v}" ${v === now ? "checked" : ""} ${long ? `aria-label="${long}"` : ""}><span>${t}</span></label>`).join("")}</fieldset>`;
 const formHtml = `<form id="new"><h2>Gegen wen?</h2><div class="foes" id="pick" role="group" aria-label="Freunde"></div>
-  <div class="foes" id="bots" role="group" aria-label="Bots">${BOTS.map((b, i) => `<button type="button" data-bot="${i + 1}" aria-pressed="false">${piece(BOT_PIECE[i], "b")}${b.name}<small>${b.elo}</small></button>`).join("")}</div>
+  <div class="foes" id="bots" role="group" aria-label="Bots">${LADDER.map(([b, i]) => `<button type="button" data-bot="${i + 1}" aria-pressed="false">${piece(BOT_PIECE[i], "b")}${b.name}<small>${b.elo}</small></button>`).join("")}</div>
   <p class="small" id="about"></p>
   <label id="named">Oder Spielername eintippen<input name="to" placeholder="leer lassen für einen Link" autocomplete="off" maxlength="20" list="names"></label><datalist id="names"></datalist>
   <div id="time">${seg("time", "Bedenkzeit in Minuten", [["5,0", "5", "5 Minuten"], ["10,0", "10", "10 Minuten"], ["15,10", "15+10", "15 Minuten und 10 Sekunden pro Zug"], ["30,0", "30", "30 Minuten"], ["", "ohne", "Ohne Zeitlimit"]], "10,0")}</div>
@@ -32,7 +31,7 @@ const LOADING = '<p class="muted">Wird geladen …</p>', BOOKS = [["Italienisch"
 const table = (id, cls, name) => `<section class="tb ${cls}" id="${id}" aria-label="${name}"></section>`;
 const roomHtml = `<div class="room"><div id="alerts"></div>${table("own", "own", "Dein Tisch")}${table("seen", "side", "Tisch zum Zuschauen")}
   <section class="tb side free" aria-label="Freier Tisch"><i class="ch gr"></i><i class="ch r"></i><div class="round"><b class="ser">Freier<br>Tisch</b></div><button class="tag" data-invite="">Freund einladen</button></section>
-  <aside class="bar"><h2>An der Theke</h2><p>Die Stammgäste spielen immer mit.</p><div class="guests">${BOTS.map((b, i) => `<button data-bot="${i + 1}" aria-label="Gegen ${b.name} spielen, etwa ${b.elo} Elo"><i>${piece(BOT_PIECE[i], i % 2 ? "w" : "b")}</i><span>${b.name}</span><small>${b.elo}</small></button>`).join("")}</div></aside>
+  <aside class="bar"><h2>An der Theke</h2><p>Die Stammgäste spielen immer mit.</p><div class="guests">${LADDER.map(([b, i], n) => `<button data-bot="${i + 1}" aria-label="Gegen ${b.name} spielen, etwa ${b.elo} Elo"><i>${piece(BOT_PIECE[i], n % 2 ? "w" : "b")}</i><span>${b.name}</span><small>${b.elo}</small></button>`).join("")}</div></aside>
   <div class="shelf"><a class="sh" href="#/lernen"><h2>Bücherregal</h2><p id="due">Eröffnungen lernen</p><div class="books" aria-hidden="true">${BOOKS.map(([t, c, h]) => `<s style="height:${h}%;background:${c}${t === "Spanisch" ? ";color:#2b1a10" : ""}">${t}</s>`).join("")}</div></a>
   <a class="sh note" href="#/aufgaben"><h2>Rätselheft</h2><p>Aufgaben und Endspiele</p><b class="cta">Aufschlagen</b><i>${piece("q", "w")}</i></a>
   <a class="sh slate" href="#/rangliste"><h2>Bestenliste</h2><div id="best"></div></a></div></div>
@@ -66,6 +65,8 @@ export function homeView(ctx, tab = "neu", wish = "") {
     if (stats) { $("#more").hidden = false; $("#more a").textContent = stats.placed ? "Frühere Bot-Partien" : "Einstufung: zwei Partien, dann kennst du deine Start-Elo"; }
     drawStage();
   }
+  // Lange Bot-Listen beginnen bei der eigenen Staerke
+  const near = (box, elo) => { if (!box) return; const i = LADDER.findIndex(([b]) => b.elo >= elo - 50), el = box.children[i < 0 ? LADDER.length - 1 : i]; box.scrollTop = el.offsetTop - (box.clientHeight - el.offsetHeight) / 2; };
   const pickBot = (n) => { bot = n; drawForm(); }, pickFriend = (name) => { bot = 0; to.value = name; touched = true; drawForm(); };
   if (form) {
     to.value = wish; to.oninput = () => { touched = true; bot = 0; drawForm(); }; form.onchange = drawForm;
@@ -78,7 +79,7 @@ export function homeView(ctx, tab = "neu", wish = "") {
       }); };
   }
   // ---- Fenster "Neue Partie" im Café
-  function open() { back = document.activeElement; $("#invite").hidden = false; $(".room", view).inert = true; drawForm(); $("#invite [aria-pressed=true], #invite .go").focus(); }
+  function open() { back = document.activeElement; $("#invite").hidden = false; $(".room", view).inert = true; drawForm(); if (stats) near($("#bots", view), stats.elo); $("#invite [aria-pressed=true], #invite .go").focus(); }
   function shut() { const el = $("#invite", view); if (!el || el.hidden) return; el.hidden = true; $(".room", view).inert = false; back?.focus(); }
   // ---- Reiter in "Brett zuerst"
   function show(id, focus) {
@@ -183,7 +184,7 @@ export function homeView(ctx, tab = "neu", wish = "") {
   const quiet = () => load().catch((e) => { if (alive && !last) { const el = $("#lists", view); if (el) el.innerHTML = `<p class="loss">${esc(e.message)}</p>`; if (!el || !cafe) toast(e.message); } });
   show(tab); if (wish && cafe && !book) open();
   quiet(); const timer = setInterval(quiet, 5000), stop = passed(quiet);
-  rpc("bot_status").then((s) => { if (!alive) return; stats = s; quiet(); }).catch(() => {});
+  rpc("bot_status").then((s) => { if (!alive) return; stats = s; quiet(); near($("#bots", view), s.elo); near($(".guests", view), s.elo); }).catch(() => {});
   if (cafe && !book) {
     rpc("leaderboard").then((top) => { if (!alive) return; const at = top.findIndex((p) => p.me), row = (p, i) => `<div class="row${p.me ? " me" : ""}"><b>${p.rated_games ? i + 1 : "–"}</b><span class="grow">${esc(p.username)}</span>${p.elo}</div>`; put("#best", top.slice(0, at > 2 ? 2 : 3).map(row).join("") + (at > 2 ? row(top[at], at) : "")); }).catch(() => {});
     rpc("learn_status").then((st) => { const n = Object.values(st).filter((x) => x.due).length; if (alive && n) $("#due").textContent = n === 1 ? "1 Variante wiederholen" : `${n} Varianten wiederholen`; }).catch(() => {});
