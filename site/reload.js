@@ -16,7 +16,8 @@ export async function reloadApp(bar) {
 // Von selbst aktuell bleiben: beim Start und wenn man zur App zurueckkommt. Nie mitten in einer Partie, einer Aufgabe oder beim Tippen.
 let busy = false;
 async function keepFresh(start) {
-  const wait = () => /access_token|neues-passwort/.test(location.hash) || [...document.querySelectorAll("input:not([type=radio],[type=checkbox],[type=color],[type=range])")].some((i) => i.value) || (!start && !/^(#\/(freunde|laeuft|rangliste|einstellungen)?)?$/.test(location.hash));
+  const at = location.hash; // beim Start darf es ueberall neu laden, aber nicht, wenn man inzwischen weitergegangen ist
+  const wait = () => /access_token|neues-passwort/.test(location.hash) || [...document.querySelectorAll("input:not([type=radio],[type=checkbox],[type=color],[type=range])")].some((i) => i.value) || (!(start && location.hash === at) && !/^(#\/(freunde|laeuft|rangliste|einstellungen)?)?$/.test(location.hash));
   if (busy || wait()) return; busy = true;
   try {
     const v = await online(); if (!v || v === localStorage.getItem("pam-fassung")) return;
