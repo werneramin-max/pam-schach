@@ -11,6 +11,7 @@ import { judge, whyGood } from "./coach.js";
 import { words, wordy, german, fmt, fmtText } from "./notation.js";
 import { after, takenHtml, leadBar } from "./lead.js";
 import { showAnalysis } from "./analysis.js";
+import { talkPanel } from "./talk.js";
 import { settingsView } from "./settings.js";
 import { tasksView, taskView, endgameView } from "./tasks.js";
 
@@ -44,11 +45,13 @@ const link = (hash) => location.href.split("#")[0] + hash;
 let me = null; // Name und Elo in der Leiste
 const setMe = (p) => { me = { id: session?.user.id, name: p.username, elo: p.elo }; const el = $("#me"); if (el) el.innerHTML = meHtml(); };
 const meHtml = () => { const own = me?.id === session.user.id; return `<b>${esc(own ? me.name : session.user.user_metadata?.username ?? "")}</b>${own ? `<span>${me.elo} Elo</span>` : ""}`; };
+// Farbe der Leiste am Handy oben. Als installierte App auf dem iPhone deckt #strip den Rand, sonst legt iOS dort einen weissen Schleier darueber.
+function tint() { const c = getComputedStyle($("#nav")).backgroundColor; $("meta[name=theme-color]").content = c; if (navigator.standalone) { document.documentElement.classList.add("ios"); document.documentElement.style.background = $("#strip").style.background = c; } }
 function nav() {
   const at = location.hash, cafe = style() === "cafe", item = (href, name, icon, re) => `<a href="${href}" ${re.test(at) ? 'aria-current="page"' : ""}><i aria-hidden="true">${piece(icon, "w")}</i>${name}</a>`;
-  document.body.classList.toggle("in", !!session);
+  document.body.classList.toggle("in", !!session); tint();
   const pages = [item("#/", cafe ? "Tische" : "Spielen", "p", cafe ? /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell)/ : /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell|laeuft|freunde)/), cafe ? item("#/freunde", "Gästebuch", "n", /^#\/(freunde|laeuft)/) : "",
-    item("#/aufgaben", cafe ? "Rätselheft" : "Aufgaben", "b", /^#\/aufgaben/), item("#/lernen", cafe ? "Bücherregal" : "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", cafe ? "Bestenliste" : "Rangliste", "k", /^#\/rangliste/)];
+    item("#/aufgaben", cafe ? "Rätselheft" : "Aufgaben", "b", /^#\/(aufgaben|coach)/), item("#/lernen", cafe ? "Bücherregal" : "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", cafe ? "Bestenliste" : "Rangliste", "k", /^#\/rangliste/)];
   $("#nav").innerHTML = `<a class="brand" href="#/"><img src="logo-192.png" alt="" width="40" height="40">Pam Schach</a><nav aria-label="Hauptmenü">${session ? pages.join("") : ""}</nav>
     <div class="tools">${session ? `<span id="me">${meHtml()}</span>` : ""}<button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? `<button id="set" ${at === "#/einstellungen" ? 'aria-current="page"' : ""}>Einstellungen</button>` : ""}</div>`;
   $("#theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("pam-theme", t); nav(); };
@@ -197,15 +200,19 @@ async function botsView() {
   leave = () => { view.onclick = view.onchange = null; };
 }
 
+// Coach neben dem Brett. get() = { moves, positions, shown, me, over, info }
+const gameTalk = (key, get) => talkPanel($("#ask"), { sb, key, chips: get().over ? ["Was war mein größter Fehler?", "Was soll ich als Nächstes üben?"] : ["Was droht gerade?", "Was ist ein guter Plan?", "War mein letzter Zug gut?"], context: () => {
+  const { moves, positions, shown, me, over, info } = get(); let i = shown - 1; if (i >= 0 && (i % 2 === 0) !== (me === "w")) i--;
+  return { place: over ? "ende" : "bot", fen: positions[shown].fen, me, moves, shown, info, last: i >= 0 ? { fen: positions[i].fen, san: moves[i] } : null, over: new Chess(positions[shown].fen).isGameOver() }; } });
 // g.rated: Die Partie liegt auf dem Server und jeder Zug geht dorthin. Sonst liegt sie nur in diesem Browser.
 function botView(g = loadBot()) {
   leave();
   if (!g) { location.hash = "#/bots"; return; }
   const bot = BOTS[g.level - 1], me = g.color, own = !g.saved && !g.rated;
   let queue = Promise.resolve(), epoch = 0, syncing = false;
-  let positions = replay(g.moves), shown = g.moves.length, flipped = false, alive = true, hint = null, turnId = 0, before = null, saving = false, waiting = false, over = null, arrows = null;
+  let positions = replay(g.moves), shown = g.moves.length, flipped = false, alive = true, hint = null, turnId = 0, before = null, saving = false, waiting = false, over = null, arrows = null, asked = "", hush = () => {};
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="lead" role="status" hidden></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
-    <aside class="panel"><h2>${g.placement ? "Einstufung" : g.rated ? "Gewertete Partie" : "Übungspartie"}</h2><div id="status" aria-live="polite"></div><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div><div id="analysis"></div></aside></div>`;
+    <aside class="panel"><h2>${g.placement ? "Einstufung" : g.rated ? "Gewertete Partie" : "Übungspartie"}</h2><div id="status" aria-live="polite"></div><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div><div id="ask"></div><div id="analysis"></div></aside></div>`;
   const board = createBoard($(".board"), mine);
   const lead = leadBar($(".lead"), () => alive);
   const last = () => positions.at(-1).fen, turn = () => (g.moves.length % 2 ? "b" : "w");
@@ -228,6 +235,8 @@ function botView(g = loadBot()) {
       : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${g.rated && g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
+    const open = g.over ? "ende" : g.coach && !g.rated && !g.placement ? "partie" : ""; // nie, solange es um Elo geht
+    if (open !== asked) { asked = open; hush(); hush = () => {}; if (open) hush = gameTalk(g.id, () => ({ moves: g.moves, positions, shown, me, over: g.over, info: `Gegner: ${bot.name}, etwa ${bot.elo} Elo. ${g.over ? g.text : ""}` })); else $("#ask").innerHTML = ""; }
   }
   function push(m) { // m = {from,to,promotion}; true, wenn die Partie weitergeht
     const c = new Chess(); for (const x of g.moves) c.move(x);
@@ -327,7 +336,7 @@ function botView(g = loadBot()) {
     else if (d.act === "resign") { if (!g.moves.length) { storeBot(null); location.hash = "#/bots"; } else if (confirm("Partie wirklich aufgeben?")) finish(0, "Aufgabe"); } };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys);
-  leave = () => { alive = false; board.destroy(); removeEventListener("keydown", keys); };
+  leave = () => { alive = false; hush(); board.destroy(); removeEventListener("keydown", keys); };
   draw(); if (own && !g.over && g.moves.length) share(); if (!g.over) think(); else if (own && !g.saved) upload();
 }
 
@@ -407,10 +416,10 @@ function lessonView(id, drill) {
 
 // ---------- Partie ----------
 async function gameView(id) {
-  let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0, over = null;
+  let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0, over = null, hush = null;
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="lead" role="status" hidden></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
     <aside class="panel"><h2 id="info">&nbsp;</h2><div id="status" aria-live="polite"></div><div class="moves"></div>
-    ${CONTROLS}<div class="btns" id="acts"></div><div id="analysis"></div></aside></div>`;
+    ${CONTROLS}<div class="btns" id="acts"></div><div id="ask"></div><div id="analysis"></div></aside></div>`;
   const board = createBoard($(".board"), (f, t, p) => play(f, t, p)), white = () => flipped ? me === "b" : me === "w";
   const lead = leadBar($(".lead"), () => alive);
   const turn = () => g.moves.length % 2 ? "b" : "w";
@@ -445,6 +454,7 @@ async function gameView(id) {
     const acts = g.status !== "active" ? `${g.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `${offer ? '<button class="main" data-act="accept_draw">Remis annehmen</button><button data-act="decline_draw">Ablehnen</button>' : `<button data-act="offer_draw" ${g.draw_offer === me ? "disabled" : ""}>Remis anbieten</button>`}<button data-act="resign">${g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
+    if (!hush && g.status !== "active" && g.moves.length > 1) hush = gameTalk(id, () => ({ moves: g.moves, positions, shown, me, over: true, info: `Gegner: ${g[me === "w" ? "black_name" : "white_name"]}. ${resultText()}` })); // erst nach dem Ende
     tick();
   }
   function tick() {
@@ -492,7 +502,7 @@ async function gameView(id) {
     else if (d.act && (d.act !== "resign" || g.moves.length < 2 || confirm("Partie wirklich aufgeben?"))) run(b, () => act(d.act)); };
   const t1 = setInterval(tick, 100), t2 = setInterval(() => { if (!g || g.status === "active") refresh(); }, 2000);
   const ch = sb.channel(`game-${id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "games", filter: `id=eq.${id}` }, refresh).subscribe();
-  leave = () => { alive = false; clearInterval(t1); clearInterval(t2); sb.removeChannel(ch); board.destroy(); removeEventListener("keydown", keys); };
+  leave = () => { alive = false; hush?.(); clearInterval(t1); clearInterval(t2); sb.removeChannel(ch); board.destroy(); removeEventListener("keydown", keys); };
   await refresh();
 }
 
@@ -562,6 +572,7 @@ async function route() {
     else if (page === "raenge") await ranksView();
     else if (page === "neues-passwort") newPasswordView();
     else if (page === "rangliste") await rankView();
+    else if (page === "coach") { view.innerHTML = '<div class="panel" id="ask"></div>'; leave = talkPanel($("#ask"), { sb, key: "frei", note: "Er kennt Eröffnungen, Taktik und Endspiele. In Partien gegen Freunde und in gewerteten Partien hilft er nicht. Deine Fragen beantwortet die KI Claude von Anthropic, schreib also nichts Privates hinein.", chips: ["Wie fange ich eine Partie gut an?", "Wie höre ich auf, Figuren einzustellen?", "Was soll ich als Anfänger üben?"] }); }
     else if (page === "bots") await botsView();
     else if (page === "bot" && arg === "gewertet") botView((await forPage(rpc("bot_status"))).live);
     else if (page === "bot") botView();
@@ -569,7 +580,7 @@ async function route() {
     else if (page === "lernen") await learnView();
     else if (page === "einstellungen") leave = settingsView(view, () => sb.auth.signOut(), nav);
     else if (page === "aufgaben") {
-      const ctx = { view, rpc, toast, piece }, here = location.hash;
+      const ctx = { view, rpc, toast, piece, sb }, here = location.hash;
       view.innerHTML = '<p class="muted">Wird geladen …</p>';
       const end = await (!arg ? tasksView(ctx) : arg.startsWith("e-") ? endgameView(ctx, arg) : taskView(ctx, arg));
       if (location.hash === here) leave = end; else end();

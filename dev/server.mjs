@@ -10,6 +10,7 @@ let mail = ""; // letzter Link aus "Passwort vergessen"
 http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x"), json = (s, o) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
   if (u.pathname.startsWith("/rest/v1")) return proxy(req, res, REST, req.url.slice(8));
+  if (u.pathname.startsWith("/functions/v1/coach")) return proxy(req, res, 8001, "/");
   if (u.pathname.startsWith("/functions/v1/move")) return proxy(req, res, FN, "/");
   if (u.pathname.startsWith("/auth/v1/")) {
     let body = ""; for await (const c of req) body += c; const d = body ? JSON.parse(body) : {}, p = u.pathname.slice(9);

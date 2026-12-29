@@ -15,6 +15,8 @@ Schach-App für eingeladene Leute: Konten, Live-Partien, Elo und Rangliste.
 
 Bots, Tipps und Analyse rechnet Stockfish.js (GPL-3.0, `site/vendor/stockfish`) im Browser. Die Elo der Bots ist geschätzt. Übungspartien ändern die Elo nie, die zwei Einstufungspartien einmalig.
 
+**Coach zum Reden:** `supabase/etappe-11.sql` ausführen, `supabase/functions/coach/index.ts` als Edge Function `coach` anlegen (JWT-Prüfung aus, wie bei `move`) und unter *Edge Functions → Secrets* den Schlüssel `ANTHROPIC_API_KEY` eintragen. Der Schlüssel gehört nie in dieses Repository. Grenzen: 30 Fragen pro Person und Tag, 300 pro Monat für alle, beides in `coach_take`. Solange eine Partie gegen Freunde oder eine gewertete Partie läuft, antwortet der Coach nicht. Gespeichert wird nur die Anzahl der Fragen. In der Testumgebung antwortet `dev/claude-attrappe.mjs`.
+
 Gewertete Bot-Partien liegen in der Tabelle `bot_live`. Die Funktion `move` prüft jeden Zug und das Ergebnis, Coach und Zurücknehmen gibt es dort nicht. Die Züge des Bots rechnet weiter der Browser, ein absichtlich veränderter Browser könnte also schummeln.
 
 ## Testen

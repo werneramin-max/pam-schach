@@ -5,11 +5,12 @@
 <title>Pam Schach</title>
 <meta name="theme-color" content="#142b24">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="logo-192.png"><link rel="apple-touch-icon" href="logo-iphone.png">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Pam Schach"><meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Pam Schach"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="brett.css"><link rel="stylesheet" href="cafe.css">
 <script>document.documentElement.dataset.theme=localStorage.getItem("pam-theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.style=localStorage.getItem("pam-stil")||"cafe"</script>
 </head>
 <body>
+<div id="strip" aria-hidden="true"></div>
 <header id="nav"></header>
 <main id="view"></main>
 <div id="toast" role="status" aria-live="polite"></div>
