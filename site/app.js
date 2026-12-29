@@ -1,4 +1,5 @@
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import * as config from "./config.js";
+const { SUPABASE_URL, SUPABASE_KEY } = config;
 import { Chess } from "./vendor/chess.js";
 import { piece } from "./pieces.js";
 import { style } from "./skin.js";
@@ -572,7 +573,7 @@ async function route() {
     else if (page === "raenge") await ranksView();
     else if (page === "neues-passwort") newPasswordView();
     else if (page === "rangliste") await rankView();
-    else if (page === "coach") { view.innerHTML = '<div class="panel" id="ask"></div>'; leave = talkPanel($("#ask"), { sb, key: "frei", note: "Er kennt Eröffnungen, Taktik und Endspiele. In Partien gegen Freunde und in gewerteten Partien hilft er nicht. Deine Fragen beantwortet die KI Claude von Anthropic, schreib also nichts Privates hinein.", chips: ["Wie fange ich eine Partie gut an?", "Wie höre ich auf, Figuren einzustellen?", "Was soll ich als Anfänger üben?"] }); }
+    else if (page === "coach") { view.innerHTML = '<div class="panel" id="ask"></div>'; leave = talkPanel($("#ask"), { sb, key: "frei", note: config.COACH_CHAT ? "Er kennt Eröffnungen, Taktik und Endspiele. In Partien gegen Freunde und in gewerteten Partien hilft er nicht. Deine Fragen beantwortet die KI Claude von Anthropic, schreib also nichts Privates hinein." : "In Übungspartien, Aufgaben und nach jeder Partie findest du das Feld auch neben dem Brett, dann ist die Stellung gleich dabei.", chips: ["Wie fange ich eine Partie gut an?", "Wie höre ich auf, Figuren einzustellen?", "Was soll ich als Anfänger üben?"] }); }
     else if (page === "bots") await botsView();
     else if (page === "bot" && arg === "gewertet") botView((await forPage(rpc("bot_status"))).live);
     else if (page === "bot") botView();
