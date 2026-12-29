@@ -417,7 +417,7 @@ function lessonView(id, drill) {
 
 // ---------- Partie ----------
 async function gameView(id) {
-  let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0, over = null, hush = null;
+  let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0, over = null, hush = null, known = 0;
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="lead" role="status" hidden></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
     <aside class="panel"><h2 id="info">&nbsp;</h2><div id="status" aria-live="polite"></div><div class="moves"></div>
     ${CONTROLS}<div class="btns" id="acts"></div><div id="ask"></div><div id="analysis"></div></aside></div>`;
@@ -473,7 +473,7 @@ async function gameView(id) {
   }
   async function refresh() {
     if (busy || pending) return; busy = true;
-    try { const n = await rpc("get_game", { p_game: id }); if (alive && !pending) { if (n) accept(n); else throw new Error("Diese Partie gibt es nicht."); } }
+    try { const n = await rpc("get_game", { p_game: id }); if (alive && !pending) { if (n) { if (n.moves.length >= known) accept(n); } else throw new Error("Diese Partie gibt es nicht."); } }
     catch (e) { if (alive && !g) view.innerHTML = `<div class="panel auth"><h1>Partie nicht verfügbar</h1><p>${esc(e.message)}</p><a href="#/">Zur Startseite</a></div>`; }
     finally { busy = false; }
   }
@@ -488,6 +488,7 @@ async function gameView(id) {
       const { data, error } = await sb.functions.invoke("move", { body: { game: id, ply, from, to, promotion } });
       if (error) throw new Error("Der Zug kam nicht an. Bitte noch einmal ziehen.");
       if (data.error) throw new Error(data.error);
+      known = ply + 1; // aeltere Antworten nicht mehr anzeigen
     } catch (e) { toast(e.message); }
     chess = new Chess(); positions.length = ply + 1; shown = ply; pending = false; g.moves.length = ply;
     if (alive) { while (busy) await new Promise((r) => setTimeout(r, 30)); await refresh(); if (alive) draw(); }

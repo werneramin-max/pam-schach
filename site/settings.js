@@ -4,6 +4,7 @@ import { BOARDS, PATTERNS, FRAMES, COMBOS, look, change, alike } from "./look.js
 import { STYLES, style, setStyle, resetLook } from "./skin.js";
 import { reloadBar, reloadApp } from "./reload.js";
 import { createBoard } from "./board.js";
+import { TRACKS, ton, setTon, play } from "./sound.js";
 import { Chess } from "./vendor/chess.js";
 export const LEGEND = `<table class="legend"><tbody>
   <tr><td><b>K D T L S</b></td><td>König, Dame, Turm, Läufer, Springer. Beim Bauern steht kein Buchstabe.</td></tr>
@@ -23,6 +24,8 @@ export function settingsView(view, signOut, restyle) {
   const warn = () => alike(look.l, look.d) ? "Helle und dunkle Felder sehen fast gleich aus." : look.w && look.b && alike(look.w, look.b) ? "Deine und die gegnerischen Figuren sehen fast gleich aus." : "";
   const draw = () => {
     view.querySelector("#opts").innerHTML = `
+      <section class="panel"><h2>Musik und Geräusche</h2><p class="small muted">Gilt auf diesem Gerät. Der Ton startet beim ersten Tippen.</p><label class="check"><input type="checkbox" data-ton="music" ${ton.music ? "checked" : ""}> Hintergrundmusik</label><div class="two"><label>Stück<select data-ton="track">${Object.entries(TRACKS).map(([id, n]) => `<option value="${id}" ${id === ton.track ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Lautstärke der Musik<input type="range" data-ton="mvol" min="0" max="100" value="${ton.mvol}"></label></div>
+        <label class="check"><input type="checkbox" data-ton="sound" ${ton.sound ? "checked" : ""}> Geräusche beim Ziehen</label><label>Lautstärke der Geräusche<input type="range" data-ton="svol" min="0" max="100" value="${ton.svol}"></label></section>
       <section class="panel"><h2>Stil der App</h2><div class="sets skins">${Object.entries(STYLES).map(([id, [n, t]]) => `<button data-skin="${id}" aria-pressed="${id === style()}"><img src="stil-${id}.webp" alt="" width="480" height="300">${n}<br><span class="small muted">${t}</span></button>`).join("")}</div></section>
       <section class="panel"><h2>Fertige Looks</h2><p class="small muted">Alles gilt auf diesem Gerät. Dein Gegner sieht seine eigene Auswahl.</p><div class="sets">${COMBOS.map(([n, set, b, f], i) => `<button data-combo="${i}" aria-pressed="${set === pieceSet() && isBoard(BOARDS[b]) && look.frame === f && !look.w && !look.b}">${mini(set, BOARDS[b][1], BOARDS[b][2], BOARDS[b][3])}${n}</button>`).join("")}</div></section>
       <section class="panel"><h2>Deine Figuren</h2><div class="sets">${Object.entries(SETS).map(([id, s]) => `<button data-set="${id}" aria-pressed="${id === pieceSet()}">${mini(id)}${s.name}</button>`).join("")}</div></section>
@@ -49,9 +52,11 @@ export function settingsView(view, signOut, restyle) {
   };
   view.oninput = (e) => { const d = e.target.dataset, v = e.target.value; // sofort in der Vorschau
     if (d.color) { change({ [d.color]: v }); view.querySelector("#warn").textContent = warn(); board.redraw(); }
-    if (d.size !== undefined) change({ size: +v }); };
+    if (d.size !== undefined) change({ size: +v });
+    if (d.ton && e.target.type === "range") setTon({ [d.ton]: +v }); };
   view.onchange = (e) => { const d = e.target.dataset;
     if (e.target.id === "words") setWordy(e.target.checked);
+    if (d.ton) { setTon({ [d.ton]: e.target.type === "checkbox" ? e.target.checked : e.target.type === "range" ? +e.target.value : e.target.value }); if (d.ton === "svol" || d.ton === "sound") play("move"); }
     if (d.tick) change({ [d.tick]: e.target.checked });
     if (d.pick) { change({ [d.pick]: e.target.value }); all(`[data-pick=${d.pick}]`); }
     if (d.color) all(`[data-color=${d.color}]`); };
