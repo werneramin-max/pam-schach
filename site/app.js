@@ -154,8 +154,10 @@ async function duelView(id) {
 
 async function rankView() {
   const [top, h2h] = await forPage(Promise.all([rpc("leaderboard"), rpc("head_to_head")]));
-  view.innerHTML = `<h1>Rangliste</h1><p><a class="btn main" href="#/statistik">Deine Statistik und Abzeichen</a></p><div class="panel scroll"><table><thead><tr><th>Platz</th><th>Name</th><th>Elo</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${top.map((p, i) => `<tr class="${p.me ? "me" : ""}"><td>${p.rated_games ? i + 1 : "–"}</td><td>${esc(p.username)}</td><td>${p.elo}</td><td>${p.wins}</td><td>${p.draws}</td><td>${p.losses}</td></tr>`).join("")}</tbody></table><p class="small muted" style="margin:.75rem 0 0">Hier zählen nur gewertete Partien, auch die gegen Bots. Einen Platz gibt es ab der ersten.</p></div>
-    <h2>Deine Bilanz, alle Partien</h2><div class="panel scroll">${h2h.length ? `<table class="h2h"><thead><tr><th>Gegner</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${h2h.map((r) => `<tr><td>${esc(r.opponent)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td></tr>`).join("")}</tbody></table>` : '<p class="muted" style="margin:0">Noch keine beendete Partie.</p>'}</div>`;
+  const known = new Map(top.map((p) => [p.username, p.me])), who = (n) => known.has(n) ? `<a href="#/statistik${known.get(n) ? "" : `/${encodeURIComponent(n)}`}">${esc(n)}</a>` : esc(n);
+  view.innerHTML = `<h1>Rangliste</h1><p><a class="btn main" href="#/statistik">Deine Statistik und Abzeichen</a></p><div class="panel scroll"><table><thead><tr><th>Platz</th><th>Name</th><th>Elo</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${top.map((p, i) => `<tr class="${p.me ? "me" : ""}"><td>${p.rated_games ? i + 1 : "–"}</td><td>${who(p.username)}</td><td>${p.elo}</td><td>${p.wins}</td><td>${p.draws}</td><td>${p.losses}</td></tr>`).join("")}</tbody></table><p class="small muted" style="margin:.75rem 0 0">Hier zählen nur gewertete Partien, auch die gegen Bots. Einen Platz gibt es ab der ersten. Tipp auf jemanden, um die Statistik zu sehen.</p></div>
+    <h2>Deine Bilanz, alle Partien</h2><div class="panel scroll">${h2h.length ? `<table class="h2h"><thead><tr><th>Gegner</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${h2h.map((r) => `<tr><td>${who(r.opponent)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td></tr>`).join("")}</tbody></table>` : '<p class="muted" style="margin:0">Noch keine beendete Partie.</p>'}</div>`;
+  for (const b of view.querySelectorAll("tbody")) b.onclick = (e) => { const a = e.target.closest("tr")?.querySelector("a"); if (a && !e.target.closest("a")) location.hash = a.getAttribute("href"); }; // die ganze Zeile zaehlt
 }
 
 // ---------- Gemeinsames fuer alle Partien ----------
@@ -586,7 +588,7 @@ async function route() {
     else if (page === "duell" && arg) await duelView(arg);
     else if ((page === "team" && arg) || page === "statistik") {
       view.innerHTML = '<p class="muted">Wird geladen …</p>'; const ctx = { view, rpc, sb, toast, run, esc, piece, REASONS, CONTROLS, drawMoves, replay, goTo, here: () => n === visit };
-      const end = await (page === "team" ? teamView(ctx, arg) : statsView(ctx)); if (n === visit) leave = end; else end();
+      const end = await (page === "team" ? teamView(ctx, arg) : statsView(ctx, arg && decodeURIComponent(arg))); if (n === visit) leave = end; else end();
     }
     else if (page === "raenge") await ranksView();
     else if (page === "neues-passwort") newPasswordView();
