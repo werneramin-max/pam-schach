@@ -3,7 +3,7 @@ const { chromium } = require("playwright"), http = require("http"), fs = require
 (async () => {
   const srv = http.createServer((q, r) => { if (q.url === "/") { r.setHeader("content-type", "text/html"); return r.end("<!doctype html><body>"); } r.setHeader("content-type", "text/javascript"); r.end(fs.readFileSync(path.join(site, path.basename(q.url)))); }).listen(8123);
   const b = await chromium.launch(), p = await b.newPage(); await p.goto("http://localhost:8123/");
-  const names = process.argv[3]?.split(",") ?? await p.evaluate(async () => [...Object.keys((await import("/sound.js")).TRACKS).filter((x) => x !== "mix"), "geraeusche"]);
+  const names = process.argv[3]?.split(",") ?? await p.evaluate(async () => [...Object.keys((await import("/sound.js")).TRACKS), "geraeusche"]);
   for (const name of names) {
     const [pcm, t] = await p.evaluate(async (name) => {
       const { studio, player, EFFECTS } = await import("/sound.js"), len = name === "geraeusche" ? 14 : 45, c = new OfflineAudioContext(1, 44100 * len, 44100), s = studio(c), start = performance.now();

@@ -1,14 +1,16 @@
 // Musik und Geraeusche. Alles wird hier berechnet, es gibt keine Tondateien und keine fremden Rechte.
 export const TRACKS = {
-  mix: ["Bunt gemischt", "Alle paar Minuten ein anderes Stück"], cafe: ["Café am Abend", "E-Piano mit leichtem Swing"], jazz: ["Jazzkeller", "Laufender Bass, Besen und Klavier"], bossa: ["Bossa in der Sonne", "Gitarre mit sanftem Rhythmus"],
+  cafe: ["Café am Abend", "E-Piano mit leichtem Swing"], jazz: ["Jazzkeller", "Laufender Bass, Besen und Klavier"], bossa: ["Bossa in der Sonne", "Gitarre mit sanftem Rhythmus"],
   lofi: ["Lo-Fi bei Nacht", "Langsamer Beat, etwas verträumt"], walzer: ["Pariser Walzer", "Akkordeon im Dreivierteltakt"], klavier: ["Ruhiges Klavier", "Nur Klavier, ganz sanft"], hof: ["Am Königshof", "Cembalo wie im alten Schloss"],
   kamin: ["Am Kamin", "Gitarre und knisterndes Feuer"], spieluhr: ["Spieluhr", "Hell, langsam und verspielt"], regen: ["Regen am Fenster", "Regen mit einzelnen Klaviertönen"], meer: ["Am Meer", "Wellen und eine Harfe"], weite: ["Sternenhimmel", "Lange Klänge ohne Takt"],
 };
-const KEY = "pam-ton", BASE = { music: true, track: "cafe", mvol: 50, sound: true, svol: 70 };
+const KEY = "pam-ton", BASE = { music: true, tracks: ["cafe"], mvol: 50, sound: true, svol: 70 };
 const pct = (v, d) => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : d);
 function load() {
   let x = {}; try { x = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* kaputt: Grundeinstellung */ }
-  return { music: x.music !== false, track: Object.hasOwn(TRACKS, x.track) ? x.track : BASE.track, mvol: pct(x.mvol, BASE.mvol), sound: x.sound !== false, svol: pct(x.svol, BASE.svol) };
+  const old = x.track === "mix" ? Object.keys(TRACKS) : Object.hasOwn(TRACKS, x.track) ? [x.track] : BASE.tracks; // frueher gab es nur ein Stueck
+  const tracks = Array.isArray(x.tracks) ? Object.keys(TRACKS).filter((t) => x.tracks.includes(t)) : old;
+  return { music: x.music !== false && tracks.length > 0, tracks, mvol: pct(x.mvol, BASE.mvol), sound: x.sound !== false, svol: pct(x.svol, BASE.svol) };
 }
 export const ton = load(), heard = { n: 0, last: "" };
 const loud = (v) => (v / 100) ** 2, hz = (m) => 440 * 2 ** ((m - 69) / 12), rnd = (a, b) => a + Math.random() * (b - a), pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -137,10 +139,16 @@ function setup() {
   const ctx = new C(); s = studio(ctx); main = ctx.createDynamicsCompressor(); main.threshold.value = -10; main.connect(ctx.destination); fx = s.gain(loud(ton.svol), main); mu = s.gain(BAND * loud(ton.mvol), main); return true;
 }
 function stopBand() { if (!band) return; clearInterval(timer); const b = band, t = s.ctx.currentTime; band = null; b.bus.gain.setValueAtTime(1, t); b.bus.gain.linearRampToValueAtTime(0, t + 0.8); setTimeout(() => b.end(), 1500); }
-function plan() { if (!signedIn()) return stopBand(); if (band.track === "mix" && s.ctx.currentTime > band.until) { const was = band.now; stopBand(); return sync(was); } if (nextBar < s.ctx.currentTime) nextBar = s.ctx.currentTime + 0.1; while (nextBar < s.ctx.currentTime + 1.5) nextBar += band.next(nextBar); }
-function sync(was) {
-  if (!s) return; const want = ton.music && signedIn() ? ton.track : null; if (band && band.track !== want) stopBand();
-  if (want && !band) { const now = want === "mix" ? pick(Object.keys(MUSIC).filter((x) => x !== was)) : want, p = player(s, mu, now), t = s.ctx.currentTime; band = { ...p, track: want, now, until: t + 180 }; p.bus.gain.setValueAtTime(0, t); p.bus.gain.linearRampToValueAtTime(1, t + 2.5); nextBar = t + 0.15; plan(); timer = setInterval(plan, 400); }
+function plan() { if (!signedIn()) return stopBand(); if (ton.tracks.length > 1 && s.ctx.currentTime > band.until) return skip(); if (nextBar < s.ctx.currentTime) nextBar = s.ctx.currentTime + 0.1; while (nextBar < s.ctx.currentTime + 1.5) nextBar += band.next(nextBar); }
+// Das naechste ausgewaehlte Stueck in der Reihenfolge der Liste
+function after(was) { const all = Object.keys(TRACKS), i = all.indexOf(was); return [...all.slice(i + 1), ...all.slice(0, i + 1)].find((t) => ton.tracks.includes(t)); }
+export const skip = () => { if (s && band) sync(after(band.now)); };
+const tell = () => dispatchEvent(new Event("pam-lied"));
+// Bringt die Musik auf den Stand der Einstellungen. now = dieses Stueck sofort spielen
+function sync(now) {
+  if (!s) return; const on = ton.music && signedIn() && ton.tracks.length; if (on && !now && band && !ton.tracks.includes(band.now)) now = after(band.now);
+  if (band && (!on || (now && now !== band.now))) { stopBand(); tell(); }
+  if (on && !band) { now ??= pick(ton.tracks); const p = player(s, mu, now), t = s.ctx.currentTime; band = { ...p, now, until: t + 180 }; p.bus.gain.setValueAtTime(0, t); p.bus.gain.linearRampToValueAtTime(1, t + 2.5); nextBar = t + 0.15; plan(); timer = setInterval(plan, 400); tell(); }
 }
 // Browser erlauben Ton erst nach dem ersten Tippen
 function wake() {
@@ -149,12 +157,12 @@ function wake() {
 }
 for (const e of ["pointerdown", "pointerup", "keydown"]) addEventListener(e, wake, true);
 document.addEventListener("visibilitychange", () => { if (s) document.hidden ? s.ctx.suspend() : wake(); });
-export function setTon(x) {
-  Object.assign(ton, x); localStorage.setItem(KEY, JSON.stringify(ton)); wake(); if (!s) return;
-  fx.gain.setTargetAtTime(loud(ton.svol), s.ctx.currentTime, 0.03); mu.gain.setTargetAtTime(BAND * loud(ton.mvol), s.ctx.currentTime, 0.05); sync();
+export function setTon(x, now) {
+  Object.assign(ton, x); if (!ton.tracks.length) { if (x.music) ton.tracks = BASE.tracks; else ton.music = false; } localStorage.setItem(KEY, JSON.stringify(ton)); wake(); if (!s) return;
+  fx.gain.setTargetAtTime(loud(ton.svol), s.ctx.currentTime, 0.03); mu.gain.setTargetAtTime(BAND * loud(ton.mvol), s.ctx.currentTime, 0.05); sync(now);
 }
 export function play(name) {
   if (!ton.sound) return; heard.n++; heard.last = name; if (s?.ctx.state !== "running") return;
   const t = Math.max(s.ctx.currentTime + 0.005, nextFx); nextFx = t + 0.12; EFFECTS[name](s, fx, t); // zwei Zuege direkt nacheinander bleiben unterscheidbar
 }
-export const playing = () => ({ state: s?.ctx.state ?? "aus", track: band?.track ?? null, now: band?.now ?? null });
+export const playing = () => ({ state: s?.ctx.state ?? "aus", now: band?.now ?? null });

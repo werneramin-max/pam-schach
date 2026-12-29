@@ -4,7 +4,7 @@ import { BOARDS, PATTERNS, FRAMES, COMBOS, look, change, alike } from "./look.js
 import { STYLES, style, setStyle, resetLook } from "./skin.js";
 import { reloadBar, reloadApp } from "./reload.js";
 import { createBoard } from "./board.js";
-import { TRACKS, ton, setTon, play } from "./sound.js";
+import { TRACKS, ton, setTon, play, skip, playing } from "./sound.js";
 import { Chess } from "./vendor/chess.js";
 export const LEGEND = `<table class="legend"><tbody>
   <tr><td><b>K D T L S</b></td><td>König, Dame, Turm, Läufer, Springer. Beim Bauern steht kein Buchstabe.</td></tr>
@@ -25,7 +25,8 @@ export function settingsView(view, signOut, restyle) {
   const draw = () => {
     view.querySelector("#opts").innerHTML = `
       <section class="panel"><h2>Musik und Geräusche</h2><p class="small muted">Gilt auf diesem Gerät. Der Ton startet beim ersten Tippen.</p><label class="check"><input type="checkbox" data-ton="music" ${ton.music ? "checked" : ""}> Hintergrundmusik</label><label>Lautstärke der Musik<input type="range" data-ton="mvol" min="0" max="100" value="${ton.mvol}"></label>
-        <p class="small muted" style="margin:0 0 .5rem">Tippe ein Stück an, dann hörst du es sofort.</p><div class="tracks">${Object.entries(TRACKS).map(([id, [n, t]]) => `<button data-track="${id}" aria-pressed="${ton.music && id === ton.track}"><b>${n}</b><span class="small muted">${t}</span></button>`).join("")}</div>
+        <p class="small muted" style="margin:0 0 .5rem">Wähl so viele Stücke aus, wie du magst. Sie wechseln sich alle drei Minuten ab. Was du antippst, hörst du sofort.</p><div class="tracks">${Object.entries(TRACKS).map(([id, [n, t]]) => `<button data-track="${id}" aria-pressed="${ton.tracks.includes(id)}"><b>${n}</b><span class="small muted">${t}</span></button>`).join("")}</div>
+        <div class="btns"><button data-act="alltracks">${ton.tracks.length === Object.keys(TRACKS).length ? "Alle abwählen" : "Alle auswählen"}</button><button data-act="skip">Nächstes Stück</button></div><p class="small muted" id="song" role="status"></p>
         <label class="check"><input type="checkbox" data-ton="sound" ${ton.sound ? "checked" : ""}> Geräusche beim Ziehen</label><label>Lautstärke der Geräusche<input type="range" data-ton="svol" min="0" max="100" value="${ton.svol}"></label></section>
       <section class="panel"><h2>Stil der App</h2><div class="sets skins">${Object.entries(STYLES).map(([id, [n, t]]) => `<button data-skin="${id}" aria-pressed="${id === style()}"><img src="stil-${id}.webp" alt="" width="480" height="300">${n}<br><span class="small muted">${t}</span></button>`).join("")}</div></section>
       <section class="panel"><h2>Fertige Looks</h2><p class="small muted">Alles gilt auf diesem Gerät. Dein Gegner sieht seine eigene Auswahl.</p><div class="sets">${COMBOS.map(([n, set, b, f], i) => `<button data-combo="${i}" aria-pressed="${set === pieceSet() && isBoard(BOARDS[b]) && look.frame === f && !look.w && !look.b}">${mini(set, BOARDS[b][1], BOARDS[b][2], BOARDS[b][3])}${n}</button>`).join("")}</div></section>
@@ -39,7 +40,9 @@ export function settingsView(view, signOut, restyle) {
       <section class="panel"><h2>Als App installieren</h2><p><b>iPhone und iPad${ios ? " (dieses Gerät)" : ""}:</b> Öffne diese Seite in Safari, tippe auf Teilen und dann auf „Zum Home-Bildschirm“.</p><p><b>Mac:</b> In Safari „Ablage“ und „Zum Dock hinzufügen“.</p><p style="margin:0"><b>Windows und Android:</b> In Chrome oder Edge im Menü „App installieren“.</p></section>
       <button data-act="out">Abmelden</button>`;
   };
-  const all = (focus) => { draw(); board.redraw(); if (focus) view.querySelector(focus)?.focus({ preventScroll: true }); };
+  const song = () => { const now = playing().now, box = view.querySelector("#song"), n = ton.tracks.length; if (!box) return; box.textContent = now ? `Läuft gerade: ${TRACKS[now][0]}` : ton.music ? "" : n ? "Die Musik ist aus." : "Kein Stück ausgewählt, die Musik ist aus."; view.querySelector("[data-act=skip]").disabled = !now || n < 2; for (const b of view.querySelectorAll("[data-track]")) b.classList.toggle("now", b.dataset.track === now); };
+  addEventListener("pam-lied", song);
+  const all = (focus) => { draw(); song(); board.redraw(); if (focus) view.querySelector(focus)?.focus({ preventScroll: true }); };
   view.querySelector("#reload").onclick = (e) => reloadApp(e.target.parentElement);
   view.onclick = (e) => {
     const d = e.target.closest("#opts button")?.dataset; if (!d) return;
@@ -47,7 +50,9 @@ export function settingsView(view, signOut, restyle) {
     if (d.set) { setPieces(d.set); all(`[data-set=${d.set}]`); }
     if (d.board) { const [, l, dk, tex] = BOARDS[d.board]; change({ l, d: dk, tex }); all(`[data-board=${d.board}]`); }
     if (d.combo) { const [, set, b, frame] = COMBOS[d.combo], [, l, dk, tex] = BOARDS[b]; setPieces(set); change({ l, d: dk, tex, frame, w: null, b: null }); all(`[data-combo="${d.combo}"]`); }
-    if (d.track) { setTon({ track: d.track, music: true }); all(`[data-track=${d.track}]`); }
+    if (d.track) { const off = ton.tracks.includes(d.track), left = ton.tracks.filter((t) => t !== d.track); off ? setTon({ tracks: left }) : setTon({ tracks: [...left, d.track], music: true }, d.track); all(`[data-track=${d.track}]`); }
+    if (d.act === "alltracks") { const full = ton.tracks.length === Object.keys(TRACKS).length; setTon(full ? { tracks: [] } : { tracks: Object.keys(TRACKS), music: true }); all("[data-act=alltracks]"); }
+    if (d.act === "skip") skip();
     if (d.act === "own") { change({ w: null, b: null }); all("[data-color=w]"); }
     if (d.act === "reset") { resetLook(); setPieces("palast"); all("[data-act=reset]"); }
     if (d.act === "out") signOut();
@@ -62,5 +67,5 @@ export function settingsView(view, signOut, restyle) {
     if (d.tick) change({ [d.tick]: e.target.checked });
     if (d.pick) { change({ [d.pick]: e.target.value }); all(`[data-pick=${d.pick}]`); }
     if (d.color) all(`[data-color=${d.color}]`); };
-  draw(); show(); return () => { view.onclick = view.oninput = view.onchange = null; board.destroy(); };
+  draw(); song(); show(); return () => { removeEventListener("pam-lied", song); view.onclick = view.oninput = view.onchange = null; board.destroy(); };
 }
