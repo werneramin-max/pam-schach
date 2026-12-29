@@ -4,6 +4,7 @@ import { BOARDS, PATTERNS, FRAMES, COMBOS, look, change, alike } from "./look.js
 import { STYLES, style, setStyle, resetLook } from "./skin.js";
 import { reloadBar, reloadApp } from "./reload.js";
 import { createBoard } from "./board.js";
+import * as sound from "./sound.js";
 import { TRACKS, ton, setTon, play, skip, playing } from "./sound.js";
 import { pushState, pushOn, pushOff, pushTest } from "./push.js";
 import { Chess } from "./vendor/chess.js";
@@ -26,12 +27,13 @@ export function settingsView(view, signOut, restyle) {
   const PUSH = { an: "Dieses Gerät meldet sich, wenn du am Zug bist oder eingeladen wirst. Hast du die App gerade offen, bleibt es still.", aus: "Dieses Gerät meldet sich, wenn du am Zug bist oder eingeladen wirst, auch wenn die App zu ist.", verboten: "Du hast Benachrichtigungen für diese Seite gesperrt. Erlaube sie in den Einstellungen deines Geräts oder Browsers und öffne die App neu.", homescreen: "Auf dem iPhone geht das nur mit der installierten App: Öffne diese Seite in Safari, tippe auf Teilen und dann auf „Zum Home-Bildschirm“. Danach schaltest du es hier ein.", nie: "Dieser Browser kann keine Benachrichtigungen." };
   const pushHtml = () => { const s = pushState(); return `<section class="panel"><h2>Benachrichtigungen</h2><p class="small muted">${PUSH[s]}</p>${s === "an" ? '<div class="btns"><button data-act="pushtest">Probe schicken</button><button data-act="pushoff">Ausschalten</button></div>' : s === "aus" ? '<button class="main" data-act="pushon">Einschalten</button>' : ""}<p class="small" id="pushsay" role="status" style="margin:.6rem 0 0"></p></section>`; };
   const pushDo = async (b, fn, text) => { b.disabled = true; try { await fn(); all(null); view.querySelector("#pushsay").textContent = text; } catch (e) { b.disabled = false; view.querySelector("#pushsay").textContent = e.message; } };
+  let demo;
   const draw = () => {
     view.querySelector("#opts").innerHTML = `${pushHtml()}
       <section class="panel"><h2>Musik und Geräusche</h2><p class="small muted">Gilt auf diesem Gerät. Der Ton startet beim ersten Tippen.</p><label class="check"><input type="checkbox" data-ton="music" ${ton.music ? "checked" : ""}> Hintergrundmusik</label><label>Lautstärke der Musik<input type="range" data-ton="mvol" min="0" max="100" value="${ton.mvol}"></label>
         <p class="small muted" style="margin:0 0 .5rem">Wähl so viele Stücke aus, wie du magst. Sie wechseln sich alle drei Minuten ab. Was du antippst, hörst du sofort.</p><div class="tracks">${Object.entries(TRACKS).map(([id, [n, t]]) => `<button data-track="${id}" aria-pressed="${ton.tracks.includes(id)}"><b>${n}</b><span class="small muted">${t}</span></button>`).join("")}</div>
         <div class="btns"><button data-act="alltracks">${ton.tracks.length === Object.keys(TRACKS).length ? "Alle abwählen" : "Alle auswählen"}</button><button data-act="skip">Nächstes Stück</button></div><p class="small muted" id="song" role="status"></p>
-        <label class="check"><input type="checkbox" data-ton="sound" ${ton.sound ? "checked" : ""}> Geräusche beim Ziehen</label><label>Lautstärke der Geräusche<input type="range" data-ton="svol" min="0" max="100" value="${ton.svol}"></label></section>
+        <label class="check"><input type="checkbox" data-ton="sound" ${ton.sound ? "checked" : ""}> Geräusche beim Ziehen</label><label>Lautstärke der Geräusche<input type="range" data-ton="svol" min="0" max="100" value="${ton.svol}"></label><p class="small muted" style="margin:0 0 .5rem">So klingt ein Zug. Beim Antippen hörst du erst einen Zug, dann ein Schlagen.</p><div class="tracks">${Object.entries(sound.KNOCKS ?? {}).map(([id, [n, t]]) => `<button data-knock="${id}" aria-pressed="${id === ton.knock}"><b>${n}</b><span class="small muted">${t}</span></button>`).join("")}</div></section>
       <section class="panel"><h2>Stil der App</h2><div class="sets skins">${Object.entries(STYLES).map(([id, [n, t]]) => `<button data-skin="${id}" aria-pressed="${id === style()}"><img src="stil-${id}.webp" alt="" width="480" height="300">${n}<br><span class="small muted">${t}</span></button>`).join("")}</div></section>
       <section class="panel"><h2>Fertige Looks</h2><p class="small muted">Alles gilt auf diesem Gerät. Dein Gegner sieht seine eigene Auswahl.</p><div class="sets">${COMBOS.map(([n, set, b, f], i) => `<button data-combo="${i}" aria-pressed="${set === pieceSet() && isBoard(BOARDS[b]) && look.frame === f && !look.w && !look.b}">${mini(set, BOARDS[b][1], BOARDS[b][2], BOARDS[b][3])}${n}</button>`).join("")}</div></section>
       <section class="panel"><h2>Deine Figuren</h2><div class="sets">${Object.entries(SETS).map(([id, s]) => `<button data-set="${id}" aria-pressed="${id === pieceSet()}">${mini(id)}${s.name}</button>`).join("")}</div></section>
@@ -55,6 +57,7 @@ export function settingsView(view, signOut, restyle) {
     if (d.board) { const [, l, dk, tex] = BOARDS[d.board]; change({ l, d: dk, tex }); all(`[data-board=${d.board}]`); }
     if (d.combo) { const [, set, b, frame] = COMBOS[d.combo], [, l, dk, tex] = BOARDS[b]; setPieces(set); change({ l, d: dk, tex, frame, w: null, b: null }); all(`[data-combo="${d.combo}"]`); }
     if (d.track) { const off = ton.tracks.includes(d.track), left = ton.tracks.filter((t) => t !== d.track); off ? setTon({ tracks: left }) : setTon({ tracks: [...left, d.track], music: true }, d.track); all(`[data-track=${d.track}]`); }
+    if (d.knock) { setTon({ knock: d.knock, sound: true }); all(`[data-knock=${d.knock}]`); clearTimeout(demo); demo = setTimeout(() => { play("move"); demo = setTimeout(() => play("take"), 550); }, 60); }
     if (d.act === "alltracks") { const full = ton.tracks.length === Object.keys(TRACKS).length; setTon(full ? { tracks: [] } : { tracks: Object.keys(TRACKS), music: true }); all("[data-act=alltracks]"); }
     if (d.act === "skip") skip();
     if (d.act === "pushon") pushDo(e.target.closest("button"), pushOn, "Eingeschaltet.");
@@ -74,5 +77,5 @@ export function settingsView(view, signOut, restyle) {
     if (d.tick) change({ [d.tick]: e.target.checked });
     if (d.pick) { change({ [d.pick]: e.target.value }); all(`[data-pick=${d.pick}]`); }
     if (d.color) all(`[data-color=${d.color}]`); };
-  draw(); song(); show(); return () => { removeEventListener("pam-lied", song); view.onclick = view.oninput = view.onchange = null; board.destroy(); };
+  draw(); song(); show(); return () => { removeEventListener("pam-lied", song); clearTimeout(demo); view.onclick = view.oninput = view.onchange = null; board.destroy(); };
 }
