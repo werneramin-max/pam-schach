@@ -173,7 +173,7 @@ export function homeView(ctx, tab = "neu", wish = "") {
   view.onclick = (e) => {
     if (e.target.id === "invite") return shut();
     const a = e.target.closest("a.rest"); if (a && !cafe) { e.preventDefault(); return show("freunde", true); }
-    const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    const b = e.target.closest("button") ?? e.target.closest(".round, .ch")?.closest(".tb")?.querySelector(".tag button.main, button.tag"); if (!b) return; const d = b.dataset; // Klick auf den Tisch wirkt wie der Knopf auf seinem Schild
     if (d.nav || d.go) location.hash = d.nav || d.go;
     if (d.tab) show(d.tab, true);
     if (d.watch) location.hash = `#/zuschauen/${d.watch}`;
