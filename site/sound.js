@@ -1,20 +1,16 @@
-// Musik und Geraeusche. Alles wird hier berechnet, es gibt keine Tondateien und keine fremden Rechte.
+// Musik und Geraeusche. Die Musik wird hier berechnet, die Zuggeraeusche sind gemeinfreie Aufnahmen.
 export const TRACKS = {
   cafe: ["Café am Abend", "E-Piano mit leichtem Swing"], jazz: ["Jazzkeller", "Laufender Bass, Besen und Klavier"], bossa: ["Bossa in der Sonne", "Gitarre mit sanftem Rhythmus"],
   lofi: ["Lo-Fi bei Nacht", "Langsamer Beat, etwas verträumt"], walzer: ["Pariser Walzer", "Akkordeon im Dreivierteltakt"], klavier: ["Ruhiges Klavier", "Nur Klavier, ganz sanft"], hof: ["Am Königshof", "Cembalo wie im alten Schloss"],
   kamin: ["Am Kamin", "Gitarre und knisterndes Feuer"], spieluhr: ["Spieluhr", "Hell, langsam und verspielt"], regen: ["Regen am Fenster", "Regen mit einzelnen Klaviertönen"], meer: ["Am Meer", "Wellen und eine Harfe"], weite: ["Sternenhimmel", "Lange Klänge ohne Takt"],
 };
-// Holz klingt nach mehreren schiefen Toenen, die sehr schnell verklingen, plus dem Klack beim Aufsetzen.
-// modes: [Hertz, Lautstaerke, Laenge], clicks: [Lautstaerke, Laenge, Filter, Hertz, Guete, Verzoegerung]. Unter 400 Hertz geben Handys kaum etwas wieder.
+// Zuggeraeusche: echte Aufnahmen aus site/klang, Herkunft steht dort in QUELLEN.md. [Name, Text, Dateien fuer Zuege, Dateien fuers Schlagen]
 export const KNOCKS = {
-  holz: ["Holzbrett", "Trockener Klack wie auf einem echten Brett", [[410, 0.35, 0.13], [985, 0.31, 0.085], [1720, 0.19, 0.055], [2890, 0.1, 0.035]], [[0.68, 0.03, "bandpass", 2300, 1.1], [0.2, 0.01, "highpass", 4500, 0.7]]],
-  edel: ["Schweres Holz", "Voller und wärmer, mit etwas Nachklang", [[290, 0.3, 0.2], [655, 0.29, 0.15], [1180, 0.17, 0.1], [2050, 0.08, 0.06]], [[0.5, 0.035, "bandpass", 1500, 1], [0.12, 0.01, "highpass", 4000, 0.7]]],
-  klick: ["Heller Klick", "Kleine, leichte Holzfiguren", [[1080, 0.4, 0.07], [2230, 0.27, 0.045], [3650, 0.14, 0.03]], [[0.55, 0.018, "bandpass", 3600, 1.2], [0.2, 0.008, "highpass", 6000, 0.7]]],
-  schub: ["Geschoben", "Die Figur gleitet und setzt auf", [[430, 0.38, 0.12], [1010, 0.3, 0.08], [1790, 0.16, 0.05]], [[0.2, 0.09, "bandpass", 1900, 0.6, -0.1], [0.6, 0.028, "bandpass", 2300, 1.1]]],
-  stein: ["Marmor", "Hart und klar", [[1560, 0.3, 0.13], [2710, 0.26, 0.1], [4380, 0.15, 0.07], [6100, 0.06, 0.045]], [[0.4, 0.014, "highpass", 3800, 0.7]]],
-  sanft: ["Sanft", "Tief und leise, so klang es bisher", [[235, 0.55, 0.075], [637, 0.16, 0.035]], [[0.5, 0.022, "bandpass", 1645, 0.8]]],
+  brett: ["Holzbrett", "Holzfigur auf Holzbrett, kurz und trocken", ["brett-zug"], ["brett-schlag"]],
+  klick: ["Klick", "Heller und knapper", ["brett-schlag"], null], // null: Schlagen sind zwei Zuege kurz nacheinander
+  fest: ["Kräftig", "Fest aufgesetzt, beim Schlagen fällt die Figur um", ["fest-zug"], ["fest-schlag"]],
 };
-const KEY = "pam-ton", BASE = { music: true, tracks: ["cafe"], mvol: 50, sound: true, svol: 70, knock: "holz" };
+const KEY = "pam-ton", BASE = { music: true, tracks: ["cafe"], mvol: 50, sound: true, svol: 70, knock: "brett" };
 const pct = (v, d) => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : d);
 function load() {
   let x = {}; try { x = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* kaputt: Grundeinstellung */ }
@@ -55,24 +51,32 @@ export function studio(ctx) {
     const o = ctx.createBufferSource(), g = gain(v, to); o.buffer = strings.get(id); o.playbackRate.value = f * (N + 0.5) / ctx.sampleRate;
     g.gain.setValueAtTime(v, t + len * 0.7); g.gain.linearRampToValueAtTime(0, t + len); o.connect(g); o.start(t); o.stop(t + len + 0.02); o.onended = () => g.disconnect();
   }
-  return { ctx, noise, hall, gain, tone, hiss, pluck };
+  return { ctx, wavs: new Map(), noise, hall, gain, tone, hiss, pluck };
 }
 
 // ---------- Zuggeraeusche ----------
-// v = Lautstaerke, p = Tonhoehe (1 = normaler Zug, darunter schwerer)
-const knock = (s, to, t, v, p) => {
-  const [, , modes, clicks] = KNOCKS[ton.knock], lead = Math.max(0, ...clicks.map((c) => -(c[5] ?? 0))), at = t + lead, hit = p * rnd(0.97, 1.03);
-  for (const [f, g, len] of modes) s.tone(to, "", f * hit * rnd(0.99, 1.01), at, g * v * rnd(0.85, 1.1), len, 0.001, ton.knock === "sanft" && f < 300 ? f * 0.7 : 0);
-  for (const [g, len, type, f, q, wait = 0] of clicks) s.hiss(to, at + wait, g * v, len, type, f * (p + 1) / 2, q);
-};
+const bytes = new Map(); // jede Datei nur einmal laden. Klappt es nicht, beim naechsten Mal wieder versuchen
+export async function loadKnock(s, id = ton.knock) {
+  await Promise.all([...KNOCKS[id][2], ...(KNOCKS[id][3] ?? [])].filter((f) => !s.wavs.has(f)).map(async (f) => {
+    if (!bytes.has(f)) { const p = fetch(new URL(`klang/${f}.wav`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(f); return r.arrayBuffer(); }); p.catch(() => bytes.delete(f)); bytes.set(f, p); }
+    s.wavs.set(f, await s.ctx.decodeAudioData((await bytes.get(f)).slice(0)));
+  }));
+}
+// v = Lautstaerke, p = Tonhoehe (darunter schwerer). Jeder Zug klingt ein wenig anders.
+function hit(s, to, t, v, p, files) {
+  const b = s.wavs.get(pick(files)); if (!b) return; const o = s.ctx.createBufferSource(), g = s.gain(v * rnd(0.88, 1), to);
+  o.buffer = b; o.playbackRate.value = p * rnd(0.96, 1.04); o.connect(g); o.start(t); o.onended = () => g.disconnect();
+}
+const knock = (s, to, t, v, p) => hit(s, to, t, v, p, KNOCKS[ton.knock][2]);
+function strike(s, to, t) { const own = KNOCKS[ton.knock][3]; if (own) return hit(s, to, t, 1.1, 1, own); knock(s, to, t, 0.7, 1.15); knock(s, to, t + 0.06, 1.15, 0.88); }
 export const EFFECTS = {
   move: (s, to, t) => knock(s, to, t, 1, 1),
-  take: (s, to, t) => { knock(s, to, t, 0.8, 1.35); knock(s, to, t + 0.055, 1.15, 0.81); },
+  take: strike,
   castle: (s, to, t) => { knock(s, to, t, 0.9, 1); knock(s, to, t + 0.13, 0.9, 0.87); },
   check: (s, to, t) => { knock(s, to, t, 1, 1); s.tone(to, "bell", hz(76), t + 0.03, 0.16, 0.7); s.tone(to, "bell", hz(81), t + 0.12, 0.13, 0.8); },
   queen: (s, to, t) => { knock(s, to, t, 0.9, 1); [72, 76, 79, 84].forEach((m, i) => s.tone(to, "bell", hz(m), t + 0.05 + i * 0.075, 0.13, 0.8)); },
   end: (s, to, t) => { knock(s, to, t, 1, 0.9); [60, 64, 67, 71, 74].forEach((m, i) => s.tone(to, "epiano", hz(m), t + 0.12 + i * 0.06, 0.12, 2)); },
-  pre: (s, to, t) => { s.tone(to, "", 520, t, 0.14, 0.04, 0.001); s.hiss(to, t, 0.12, 0.012, "bandpass", 2600); },
+  pre: (s, to, t) => knock(s, to, t, 0.3, 1.25),
 };
 
 // ---------- Musik: endlos und jedes Mal etwas anders. ----------
@@ -151,7 +155,7 @@ const signedIn = () => document.body.classList.contains("in");
 function setup() {
   const C = window.AudioContext ?? window.webkitAudioContext; if (!C) return false;
   if (navigator.audioSession) navigator.audioSession.type = "ambient"; // iPhone: eigene Musik laeuft weiter, Stummschalter gilt
-  const ctx = new C(); s = studio(ctx); main = ctx.createDynamicsCompressor(); main.threshold.value = -10; main.connect(ctx.destination); fx = s.gain(loud(ton.svol), main); mu = s.gain(BAND * loud(ton.mvol), main); return true;
+  const ctx = new C(); s = studio(ctx); main = ctx.createDynamicsCompressor(); main.threshold.value = -10; main.connect(ctx.destination); fx = s.gain(loud(ton.svol), main); mu = s.gain(BAND * loud(ton.mvol), main); loadKnock(s).catch(() => {}); return true;
 }
 function stopBand() { if (!band) return; clearInterval(timer); const b = band, t = s.ctx.currentTime; band = null; b.bus.gain.setValueAtTime(1, t); b.bus.gain.linearRampToValueAtTime(0, t + 0.8); setTimeout(() => b.end(), 1500); }
 function plan() { if (!signedIn()) return stopBand(); if (ton.tracks.length > 1 && s.ctx.currentTime > band.until) return skip(); if (nextBar < s.ctx.currentTime) nextBar = s.ctx.currentTime + 0.1; while (nextBar < s.ctx.currentTime + 1.5) nextBar += band.next(nextBar); }
@@ -176,8 +180,9 @@ export function setTon(x, now) {
   Object.assign(ton, x); if (!ton.tracks.length) { if (x.music) ton.tracks = BASE.tracks; else ton.music = false; } localStorage.setItem(KEY, JSON.stringify(ton)); wake(); if (!s) return;
   fx.gain.setTargetAtTime(loud(ton.svol), s.ctx.currentTime, 0.03); mu.gain.setTargetAtTime(BAND * loud(ton.mvol), s.ctx.currentTime, 0.05); sync(now);
 }
-export function play(name) {
+export async function play(name) {
   if (!ton.sound) return; heard.n++; heard.last = name; if (s?.ctx.state !== "running") return;
+  const asked = s.ctx.currentTime; if (!KNOCKS[ton.knock][2].every((f) => s.wavs.has(f)) || !(KNOCKS[ton.knock][3] ?? []).every((f) => s.wavs.has(f))) { try { await loadKnock(s); } catch { /* offline: Zug bleibt stumm */ } if (s.ctx.currentTime - asked > 0.7) return; }
   const t = Math.max(s.ctx.currentTime + 0.005, nextFx); nextFx = t + 0.12; EFFECTS[name](s, fx, t); // zwei Zuege direkt nacheinander bleiben unterscheidbar
 }
 export const playing = () => ({ state: s?.ctx.state ?? "aus", now: band?.now ?? null });
