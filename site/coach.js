@@ -80,6 +80,14 @@ export function judge(fen, san, before, after) {
     bad: over ? "Damit ist die Partie sofort remis." : whyBad(fen, m, c, reply, best), good: whyGood(fen, best),
     badLine: [played, ...(over ? [] : reply.pv.slice(0, 4))], bestLine: best.pv.slice(0, 5) };
 }
+// Wird die gezogene Figur absichtlich hergegeben? Dann ist ein bester Zug "brillant".
+function daring(fen, san) {
+  const c = new Chess(fen), m = c.move(san), got = m.captured ? WORTH[m.captured] : 0; if (m.promotion || "kp".includes(m.piece)) return false;
+  return c.moves({ verbose: true }).some((r) => { if (r.to !== m.to || !r.captured) return false; const d = new Chess(c.fen()); d.move(r.san); return WORTH[m.piece] - got - (d.moves({ verbose: true }).some((x) => x.to === m.to) ? WORTH[r.piece] : 0) >= 2; });
+}
+// Genauigkeit eines Zuges in Prozent aus der verlorenen Gewinnchance, gleiche Formel wie bei Lichess
+const exact = (loss) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+export const KINDS = ["Brillant", "Bester Zug", "Gut", "Ungenau", "Fehler", "Patzer"];
 // Ganze Partie: erst alle Zuege, dann die eigenen Fehler noch einmal gruendlicher
 export async function analyseGame(moves, me, progress, alive) {
   const c = new Chess(), fens = [c.fen()]; for (const m of moves) { c.move(m); fens.push(c.fen()); }
@@ -91,5 +99,13 @@ export async function analyseGame(moves, me, progress, alive) {
     if (j.grade) { const deep = { depth: 18, movetime: 1800 }, a = await look(fens[x.ply], deep), b = await look(fens[x.ply + 1], deep); if (!alive()) return null; j = judge(fens[x.ply], x.san, a, b); }
     out.push({ ply: x.ply, ...j }); progress(0.7 + (n + 1) / mine.length * 0.3);
   }
-  return out;
+  // Ueberblick fuer beide Seiten. Fuer die eigenen Zuege gilt die gruendliche Pruefung.
+  const sides = { w: { n: {}, sum: 0, all: 0 }, b: { n: {}, sum: 0, all: 0 } }, bright = [];
+  for (const [ply, san] of moves.entries()) {
+    const l = evals[ply].lines[0]; if (!l) continue; const j = out.find((x) => x.ply === ply) ?? judge(fens[ply], san, evals[ply], evals[ply + 1]), s = sides[ply % 2 ? "b" : "w"], m = new Chess(fens[ply]).move(san), was = chance(l);
+    const top = l.move === m.from + m.to + (m.promotion ?? "") || m.san.includes("#"), kind = j.grade ?? (ply > 7 && j.loss < 2 && was > 45 && was < 95 && daring(fens[ply], san) ? "Brillant" : top ? "Bester Zug" : "Gut");
+    if (kind === "Brillant") bright.push({ ply, san, fen: fens[ply + 1], from: m.from, to: m.to }); s.n[kind] = (s.n[kind] ?? 0) + 1; s.sum += exact(j.loss); s.all++;
+  }
+  for (const s of Object.values(sides)) s.acc = s.all ? Math.round(s.sum / s.all) : null;
+  return { out, sides, bright };
 }

@@ -12,7 +12,7 @@ const server = http.createServer((q, r) => {
     const is = (n) => p.waitForFunction((n) => window.fassung === n && document.querySelector("form"), n, { timeout: 9000 }), back = () => p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await p.goto(U); await is(1); await p.waitForTimeout(700); assert.equal(loads, 1); console.log("ok frisch: kein unnoetiges Neuladen");
     v = 2; await p.goto("about:blank"); await p.goto(U); await is(2); await p.waitForTimeout(700); assert.equal(loads, 3); console.log("ok beim Oeffnen aktualisiert, keine Schleife");
-    v = 3; await back(); await is(3); console.log("ok beim Zurueckkommen aktualisiert");
+    v = 3; await back(); await is(3); await p.waitForTimeout(700); console.log("ok beim Zurueckkommen aktualisiert");
     v = 4; await p.fill("[name=email]", "x"); await back(); await p.waitForTimeout(900); assert.equal(await p.evaluate(() => window.fassung), 3); await p.fill("[name=email]", ""); await p.evaluate(() => history.replaceState(null, "", "#/partie/1")); await back(); await p.waitForTimeout(900); assert.equal(await p.evaluate(() => window.fassung), 3); console.log("ok nicht beim Tippen, nicht in einer Partie");
     console.log("AKTUELL OK");
   } catch (e) { console.error(e); process.exitCode = 1; } finally { await br.close(); server.close(); }

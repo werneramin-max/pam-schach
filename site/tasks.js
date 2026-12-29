@@ -3,6 +3,7 @@ import { createBoard, NAMES } from "./board.js";
 import { analyse } from "./engine.js";
 import { judge, chance, whyGood } from "./coach.js";
 import { fmt } from "./notation.js";
+import { rushView } from "./rush.js";
 import { talkPanel } from "./talk.js";
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -12,6 +13,8 @@ export const THEMES = {
   matt1: ["Matt in 1", "Ein Zug, und der König ist gefangen.", "k"],
   gabel: ["Gabel", "Eine Figur greift zwei auf einmal an. Der Gegner kann nur eine retten.", "n"],
   spiess: ["Spieß", "Du greifst eine wertvolle Figur an. Wenn sie ausweicht, schlägst du die dahinter.", "b"],
+  fessel: ["Fesselung", "Eine Figur kann nicht weg, weil dahinter etwas Wertvolleres steht. Nutz das aus.", "b"],
+  abzug: ["Abzug", "Du ziehst eine Figur weg, und dahinter greift eine andere an.", "r"],
   matt2: ["Matt in 2", "Erst ein Schach oder eine Drohung, dann matt.", "q"],
   kombi: ["Kombination", "Hier musst du ein oder mehrere Züge vorausdenken und gewinnst Material.", "r"],
   matt3: ["Matt in 3 oder mehr", "Für Tüftler: Der König wird Schritt für Schritt eingekreist.", "k"],
@@ -26,6 +29,14 @@ export const ENDGAMES = [
   { id: "e-bruecke", name: "Turmendspiel: die Brücke", fen: "1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1", goal: "win", text: "Dein König steht vor dem eigenen Bauern. Dräng den gegnerischen König mit einem Schach ab. Dann stellt sich dein Turm auf die vierte Reihe und schützt deinen König später vor Schachs." },
   { id: "e-philidor", name: "Turmendspiel: Remis halten", fen: "4k3/R7/1r6/3KP3/8/8/8/8 b - - 0 1", goal: "draw", text: "Halte deinen Turm auf der sechsten Reihe, dann kommt der König nicht vor. Erst wenn der Bauer dorthin zieht, gehst du mit dem Turm ganz nach hinten und gibst Schach." },
 ];
+const OWN = ["Aus deinen Fehlern", "Diese Stellung kam in einer deiner Partien vor. Damals ging es schief. Was ist besser?", "n"];
+const about = (t) => t.own ? OWN : THEMES[t.theme];
+const own = async (rpc) => (await rpc("own_list")).map((x) => ({ id: x.id, fen: x.fen, moves: [x.best], theme: "eigene", own: true, played: x.played, foe: x.foe }));
+// Aufgabe des Tages: aus dem Datum berechnet, deshalb bei allen dieselbe
+const daily = (all, day) => { const a = all.filter((t) => t.r >= 700 && t.r <= 1300).sort((x, y) => (x.id < y.id ? -1 : 1)); let h = 7; for (const c of day) h = (h * 131 + c.charCodeAt(0)) % 1000003; return a[h % a.length]; };
+const friendsHtml = (d) => d.friends.map((f) => `<div class="small"><b>${esc(f.name)}</b> <span class="${f.ok ? "win" : "muted"}">${f.ok === null ? "noch nicht gespielt" : f.ok ? "ohne Hilfe gelöst" : "mit Hilfe gelöst"}</span></div>`).join("");
+// Schwierigkeit auf diesem Geraet: ohne Hilfe geloest wird es etwas schwerer, mit Hilfe etwas leichter
+const level = () => Math.max(600, Math.min(1750, +localStorage.getItem("pam-aufgaben") || 800));
 let cache, saving = Promise.resolve(); // Uebersicht wartet, bis das letzte Ergebnis gespeichert ist
 const save = (rpc, line, ok) => (saving = rpc("learn_result", { p_line: line, p_ok: ok }));
 const status = async (rpc) => { await saving.catch(() => {}); return rpc("learn_status"); };
@@ -33,9 +44,11 @@ const load = async () => { if (!cache) { const r = await fetch("tasks.json"); if
 const page = (title, sub) => `<div class="game"><div><div class="player" id="top"><div class="name">Gegner</div></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"><div class="name">Du</div></div></div><aside class="panel"><h2>${title}</h2><p class="small muted">${sub}</p><div class="talk" id="talk" aria-live="polite"></div><div class="btns" id="acts"></div><div id="ask"></div></aside></div>`;
 
 export async function tasksView(ctx) {
-  const { view, rpc, piece } = ctx, [all, st] = await Promise.all([load(), status(rpc)]);
-  const ok = (id) => st[id]?.box > 0, failed = all.filter((t) => st[t.id]?.box === 0).length, solved = all.filter((t) => ok(t.id)).length;
-  view.innerHTML = `<h1>Aufgaben</h1><section class="panel"><div class="row" style="padding:0;border:0"><div class="grow"><b>Frag Claude</b><div class="small muted">Stell jede Frage rund um Schach.</div></div><button data-to="#/coach">Fragen</button></div></section><section class="panel"><p>${solved} von ${all.length} Aufgaben hast du ohne Hilfe gelöst.</p><div class="btns"><button class="main" data-to="#/aufgaben/mix">Gemischte Aufgaben</button>${failed ? `<button data-to="#/aufgaben/fehler">${failed} noch einmal versuchen</button>` : ""}</div></section>
+  const { view, rpc, piece } = ctx, [all, st, day, mine] = await Promise.all([load(), status(rpc), rpc("daily_status"), own(rpc)]);
+  const due = mine.filter((t) => !(st[t.id]?.box > 0) || st[t.id].due).length, ok = (id) => st[id]?.box > 0, failed = all.filter((t) => st[t.id]?.box === 0).length, solved = all.filter((t) => ok(t.id)).length;
+  view.innerHTML = `<h1>Aufgaben</h1><section class="panel day"><div class="row" style="padding:0;border:0"><div class="grow"><h2>Aufgabe des Tages</h2><p class="small muted" style="margin:0">${day.mine === null ? "Alle bekommen heute dieselbe." : day.mine ? "Heute ohne Hilfe gelöst. Stark!" : "Heute mit Hilfe gelöst."}${day.streak.now > 1 ? ` Du bist ${day.streak.now} Tage in Folge dabei.` : ""}</p>${friendsHtml(day)}</div><button class="${day.mine === null ? "main" : ""}" data-to="#/aufgaben/tag">${day.mine === null ? "Lösen" : "Noch einmal ansehen"}</button></div></section>
+    <section class="panel"><div class="row" style="padding-top:0"><div class="grow"><b>Rätsel auf Zeit</b><div class="small muted">Drei Minuten, so viele wie möglich. Mit Bestenliste.</div></div><button data-to="#/aufgaben/zeit">Spielen</button></div>
+    <div class="row"><div class="grow"><b>Aus deinen Fehlern</b><div class="small muted">${!mine.length ? "Analysiere eine beendete Partie. Deine Fehler daraus werden hier zu Aufgaben." : due ? `${due} ${due === 1 ? "Stellung wartet" : "Stellungen warten"} auf dich, aus deinen eigenen Partien.` : "Alles geübt. Bald kommt etwas zur Wiederholung."}</div></div>${mine.length ? '<button data-to="#/aufgaben/eigene">Üben</button>' : ""}</div></section><section class="panel"><div class="row" style="padding:0;border:0"><div class="grow"><b>Frag Claude</b><div class="small muted">Stell jede Frage rund um Schach.</div></div><button data-to="#/coach">Fragen</button></div></section><section class="panel"><p>${solved} von ${all.length} Aufgaben hast du ohne Hilfe gelöst.</p><div class="btns"><button class="main" data-to="#/aufgaben/mix">Gemischte Aufgaben</button>${failed ? `<button data-to="#/aufgaben/fehler">${failed} noch einmal versuchen</button>` : ""}</div></section>
     <section class="panel"><h2>Taktik</h2>${Object.entries(THEMES).map(([k, [name, text, p]]) => { const a = all.filter((t) => t.theme === k); return a.length ? `<div class="row"><div class="face" style="--h:330" aria-hidden="true">${piece(p, "w")}</div><div class="grow"><b>${name}</b> <span class="muted">${a.filter((t) => ok(t.id)).length} von ${a.length}</span><div class="small muted">${text}</div></div><button data-to="#/aufgaben/${k}" aria-label="${name} üben">Üben</button></div>` : ""; }).join("")}</section>
     <section class="panel"><h2>Endspiele</h2><p class="small muted">Du spielst die Stellung gegen den Computer zu Ende. Ein Tipp oder ein zurückgenommener Zug zählt als Hilfe.</p>${ENDGAMES.map((e) => `<div class="row"><div class="grow"><b>${e.name}</b>${ok(e.id) ? ' <span class="win">geschafft</span>' : st[e.id] ? ' <span class="win">geschafft</span> <span class="small muted">mit Hilfe</span>' : ""}<div class="small muted">Ziel: ${e.goal === "win" ? "gewinnen" : "remis halten"}</div></div><button data-to="#/aufgaben/${e.id}" aria-label="${e.name} spielen">Spielen</button></div>`).join("")}</section>`;
   view.onclick = (e) => { const t = e.target.closest("[data-to]")?.dataset.to; if (t) location.hash = t; };
@@ -43,40 +56,45 @@ export async function tasksView(ctx) {
 }
 
 export async function taskView(ctx, theme) {
-  const { view, rpc, toast } = ctx, [all, st] = await Promise.all([load(), status(rpc)]);
-  const pool = () => { const a = all.filter((t) => theme === "fehler" ? st[t.id]?.box === 0 : (theme === "mix" || t.theme === theme) && !(st[t.id]?.box > 0)); return a.length || theme === "fehler" ? a : all.filter((t) => theme === "mix" || t.theme === theme); };
+  const { view, rpc, toast } = ctx; if (theme === "zeit") { const all = await load(); return ctx.here() ? rushView(ctx, all) : () => {}; }
+  const mineOnly = theme === "eigene", one = theme === "tag"; if (!mineOnly && !one && !["mix", "fehler"].includes(theme) && !Object.hasOwn(THEMES, theme)) { location.hash = "#/aufgaben"; return () => {}; }
+  let [all, st, day] = await Promise.all([mineOnly ? own(rpc) : load(), status(rpc), one ? rpc("daily_status") : null]); if (!ctx.here()) return () => {}; const today = one ? daily(all, day.day) : null, names = { mix: "Gemischte Aufgaben", fehler: "Noch einmal versuchen", eigene: OWN[0], tag: "Aufgabe des Tages" };
+  const pool = () => { if (one) return [today]; if (mineOnly) { const a = all.filter((t) => !(st[t.id]?.box > 0) || st[t.id].due); return a.length ? a : all; } const a = all.filter((t) => theme === "fehler" ? st[t.id]?.box === 0 : (theme === "mix" || t.theme === theme) && !(st[t.id]?.box > 0)); return a.length || theme === "fehler" ? a : all.filter((t) => theme === "mix" || t.theme === theme); };
   let t, c, at, helped, tries, state, note, hint, arrows, timer, alive = true, last = "";
-  view.innerHTML = page(theme === "mix" ? "Gemischte Aufgaben" : theme === "fehler" ? "Noch einmal versuchen" : THEMES[theme][0], "Finde den besten Zug.");
+  view.innerHTML = page(names[theme] ?? THEMES[theme][0], "Finde den besten Zug.");
   const board = createBoard($(".board", view), mine), me = () => t.fen.split(" ")[1];
   let shown = {};
   function draw() {
     board.set({ fen: c.fen(), ...shown, white: me() === "w", me: me(), movable: state === "play", hint, arrows });
     $("#talk").innerHTML = note;
-    $("#acts").innerHTML = state === "done" ? '<button class="main" data-act="next">Nächste Aufgabe</button><button data-act="list">Zur Übersicht</button>' : `<button data-act="tip">Tipp</button><button data-act="solve">Lösung zeigen</button><button data-act="list">Zur Übersicht</button>`;
+    $("#acts").innerHTML = state === "done" ? `${one ? "" : '<button class="main" data-act="next">Nächste Aufgabe</button>'}<button data-act="list">Zur Übersicht</button>` : `<button data-act="tip">Tipp</button><button data-act="solve">Lösung zeigen</button><button data-act="list">Zur Übersicht</button>`;
   }
-  const ask = () => `<b>Du spielst ${me() === "w" ? "Weiß" : "Schwarz"} und bist am Zug.</b>${theme === "mix" || theme === "fehler" ? "" : `<br>${THEMES[t.theme][1]}`}`;
+  const ask = () => `<b>Du spielst ${me() === "w" ? "Weiß" : "Schwarz"} und bist am Zug.</b>${t.own ? `<br>In deiner Partie gegen ${esc(t.foe)} hast du hier ${esc(fmt(t.played))} gespielt. Finde etwas Besseres.` : names[theme] ? "" : `<br>${THEMES[t.theme][1]}`}`;
   function next() {
     const a = pool().filter((x) => x.id !== last); const p = a.length ? a : pool(); if (!p.length) { location.hash = "#/aufgaben"; return; }
-    if (theme === "mix") { const lv = (x) => x.moves.length, easy = p.filter((x) => lv(x) === 1), src = Math.random() < 0.5 && easy.length ? easy : p; t = src[Math.floor(Math.random() * src.length)]; } else t = p[Math.floor(Math.random() * p.length)];
+    const lv = level(), src = p[0].r && theme !== "fehler" ? p.sort((x, y) => Math.abs(x.r - lv) - Math.abs(y.r - lv)).slice(0, 40) : p; t = src[Math.floor(Math.random() * src.length)];
     last = t.id; c = new Chess(t.fen); at = 0; helped = false; tries = 0; state = "play"; hint = arrows = null; shown = t.from ? { from: t.from.slice(0, 2), to: t.from.slice(2, 4) } : {}; note = ask(); draw();
   }
   function push(m) { const x = c.move(uci(m)); shown = { from: x.from, to: x.to }; hint = arrows = null; at++; return x; }
   async function done(text) {
-    state = "done"; const good = !helped; note = `<p class="result">${good ? "Richtig gelöst!" : "Geschafft, mit Hilfe."}</p>${text}<p class="small muted" style="margin:.5rem 0 0">Thema: ${THEMES[t.theme][0]}</p>`; draw();
-    try { await save(rpc, t.id, good); st[t.id] = { box: good ? 1 : 0 }; } catch (e) { toast(e.message); }
+    state = "done"; const good = !helped; if (!one && !t.own && theme !== "fehler") localStorage.setItem("pam-aufgaben", level() + (good ? 25 : -25)); note = `<p class="result">${good ? "Richtig gelöst!" : "Geschafft, mit Hilfe."}</p>${text}<p class="small muted" style="margin:.5rem 0 0">Thema: ${about(t)[0]}</p>`; draw();
+    try { if (one) { await rpc("daily_save", { p_ok: good }); day = await rpc("daily_status"); if (alive && state === "done") { note += `<div style="margin-top:.7rem">${friendsHtml(day)}</div>`; draw(); } } await save(rpc, t.id, good); st[t.id] = { box: good ? 1 : 0 }; } catch (e) { toast(e.message); }
   }
-  const explain = () => { const x = new Chess(t.fen), parts = t.moves.map((m, i) => `${i % 2 ? "Gegner" : "Du"}: ${esc(fmt(x.move(uci(m)).san))}`); return `<p>${parts.join("<br>")}</p><p style="margin:0">${THEMES[t.theme][1]}</p>`; };
+  const explain = () => { const x = new Chess(t.fen), parts = t.moves.map((m, i) => `${i % 2 ? "Gegner" : "Du"}: ${esc(fmt(x.move(uci(m)).san))}`); return `<p>${parts.join("<br>")}</p>${t.own ? "" : `<p style="margin:0">${THEMES[t.theme][1]}</p>`}`; };
+  // Eigene Stellung: warum ist der Zug gut?
+  const teach = async () => { const r = await analyse(t.fen, { depth: 14, movetime: 700, alive: () => alive }).catch(() => null), l = r?.lines[0]; return l?.move === t.moves[0] ? `<p>${esc(whyGood(t.fen, l))}</p>` : ""; };
   async function mine(from, to, promotion) {
     const want = t.moves[at], u = from + to + (promotion ?? ""), fen = c.fen(), x = new Chess(fen), m = x.move({ from, to, promotion });
     if (u === want || x.isCheckmate()) {
-      push(u); if (at >= t.moves.length || c.isCheckmate()) return done(explain());
+      push(u); if (at >= t.moves.length || c.isCheckmate()) { if (!t.own) return done(explain()); state = "wait"; draw(); const why = await teach(); return alive && state === "wait" ? done(explain() + why) : undefined; }
       state = "wait"; note = "<b>Richtig!</b> Und weiter …"; draw();
       timer = setTimeout(() => { const r = push(t.moves[at]); state = "play"; note = `<b>Richtig!</b> Der Gegner spielt: ${esc(fmt(r.san))}. Wie geht es weiter?`; draw(); }, 800); return;
     }
-    helped = true; tries++; const id = `${t.id}${at}${tries}`; note = `<b>${esc(fmt(m.san))} ist es nicht.</b><p style="margin:.4rem 0 0" class="muted">Der Coach sieht nach, warum …</p>`; hint = null; draw();
+    const clean = !helped; helped = true; tries++; const id = `${t.id}${at}${tries}`; note = `<b>${esc(fmt(m.san))} ist es nicht.</b><p style="margin:.4rem 0 0" class="muted">Der Coach sieht nach, warum …</p>`; hint = null; draw();
     try {
       const still = () => alive && state === "play" && id === `${t.id}${at}${tries}`, a = await analyse(fen, { depth: 13, movetime: 600, alive: still }), b = still() && !x.isGameOver() ? await analyse(x.fen(), { depth: 13, movetime: 600, alive: still }) : null;
       if (!still()) return; const j = judge(fen, m.san, a, b ?? { lines: [] });
+      if (t.own && j.loss < 6) { helped = !clean; push(u); return done(`<p>${esc(fmt(m.san))} ist genauso gut. Der Computer hätte ${esc(fmt(new Chess(t.fen).move(uci(want)).san))} gespielt.</p>`); } // mehrere gute Loesungen
       note = `<b>${esc(fmt(m.san))} ist es nicht.</b><p style="margin:.4rem 0 0">${esc(j.bad ?? "Es gibt noch etwas Stärkeres.")} Versuch es noch einmal.</p>`; draw();
     } catch (e) { toast(e.message); }
   }
@@ -86,7 +104,7 @@ export async function taskView(ctx, theme) {
   $("aside", view).onclick = (e) => { const a = e.target.closest("button")?.dataset.act; 
     if (a === "next") next(); if (a === "list") location.hash = "#/aufgaben"; if (a === "solve") solve();
     if (a === "tip" && state === "play") { helped = true; const m = uci(t.moves[at]), p = c.get(m.from).type; if (hint) { hint = [m.from, m.to]; note = "<b>Tipp:</b> Zieh auf das markierte Feld."; } else { hint = [m.from]; note = `<b>Tipp:</b> Schau dir ${p === "q" ? "die markierte Dame" : `den markierten ${NAMES[p] === "Bauer" ? "Bauern" : NAMES[p]}`} an.`; } draw(); } };
-  const hush = talkPanel($("#ask", view), { sb: ctx.sb, key: "aufgaben", note: "Fragst du vor der Lösung, zählt die Aufgabe als mit Hilfe gelöst.", chips: ["Worauf soll ich achten?", "Warum geht mein Zug nicht?"], onAsk: () => { if (state !== "done") helped = true; }, context: () => ({ place: "aufgabe", fen: c.fen(), me: me(), info: `Thema ${THEMES[t.theme][0]}. ${state === "done" ? "Die Aufgabe ist schon gelöst." : tries ? `${tries} falsche Versuche bisher.` : ""}`, over: c.isGameOver() }) });
+  const hush = talkPanel($("#ask", view), { sb: ctx.sb, key: "aufgaben", note: "Fragst du vor der Lösung, zählt die Aufgabe als mit Hilfe gelöst.", chips: ["Worauf soll ich achten?", "Warum geht mein Zug nicht?"], onAsk: () => { if (state !== "done") helped = true; }, context: () => ({ place: "aufgabe", fen: c.fen(), me: me(), info: `Thema ${about(t)[0]}. ${state === "done" ? "Die Aufgabe ist schon gelöst." : tries ? `${tries} falsche Versuche bisher.` : ""}`, over: c.isGameOver() }) });
   next();
   return () => { alive = false; clearTimeout(timer); hush(); board.destroy(); };
 }

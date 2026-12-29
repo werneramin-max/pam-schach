@@ -1,6 +1,7 @@
-// Prueft jeden Zug auf dem Server. In Supabase als Edge Function "move" anlegen.
+// Prueft jeden Zug auf dem Server und verschickt Benachrichtigungen. In Supabase als Edge Function "move" anlegen, zusammen mit push.ts.
 import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 import { Chess } from "npm:chess.js@1.4.0";
+import { notify, pushKey, send } from "./push.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -9,6 +10,11 @@ const cors = {
 };
 const reply = (error: string | null, status = 200) =>
   new Response(JSON.stringify({ error }), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { ...cors, "Content-Type": "application/json" } });
+// Laeuft nach der Antwort weiter und stoert die Partie nie
+// deno-lint-ignore no-explicit-any
+const later = (job: () => Promise<unknown>) => { const p = job().catch((e) => console.error(e)); (globalThis as any).EdgeRuntime?.waitUntil(p); };
 
 const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ??
   JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default;
@@ -30,7 +36,36 @@ Deno.serve(async (req) => {
     const { data: { user } } = await db.auth.getUser(token);
     if (!user) return reply("Bitte neu anmelden.", 401);
 
-    const { game, bot, ply, from, to, promotion } = await req.json();
+    const { game, bot, team, push, id, endpoint, ply, from, to, promotion } = await req.json();
+    if (push === "key") return json({ error: null, key: (await pushKey(db)).public_key });
+    if (push === "test") { // Probe an das eigene Geraet
+      const { data } = await db.from("push_subs").select("endpoint,p256dh,auth").eq("user_id", user.id).eq("endpoint", endpoint ?? "");
+      if (!data?.length) return reply("Dieses Gerät ist nicht angemeldet.");
+      later(() => send(db, data, { title: "Pam Schach", text: "Es klappt! So melde ich mich, wenn du am Zug bist.", hash: "#/" }));
+      return reply(null);
+    }
+    if (push === "game" || push === "challenge") {
+      later(async () => { const { data, error } = await db.rpc(`${push}_notice`, { [push === "game" ? "p_game" : "p_id"]: id, p_user: user.id }); if (error) throw error; await notify(db, data); });
+      return reply(null);
+    }
+    if (team) { // zu zweit gegen einen Bot, ohne Wertung
+      const { data: t } = await db.from("team_games").select("a,b,color,moves,score").eq("id", team).maybeSingle();
+      if (!t || (t.a !== user.id && t.b !== user.id)) return reply("Partie nicht gefunden.", 404);
+      if (t.score !== null) return reply("Die Partie ist schon beendet.");
+      if (t.moves.length !== ply) return reply("Die Stellung hat sich geändert.");
+      const c = new Chess();
+      for (const san of t.moves) c.move(san);
+      let m;
+      try { m = c.move({ from, to, promotion }); } catch { return reply("Dieser Zug ist nicht erlaubt."); }
+      const [end, why] = outcome(c);
+      const { data, error } = await db.rpc("apply_team_move", {
+        p_id: team, p_user: user.id, p_ply: ply, p_san: m.san, p_reason: why,
+        p_score: !end ? null : end === "1/2-1/2" ? 0.5 : (end === "1-0") === (t.color === "w") ? 1 : 0,
+      });
+      if (error) throw error;
+      if (data.note) later(() => notify(db, data.note));
+      return reply(data.error);
+    }
     if (bot) { // gewertete Partie gegen einen Bot: Zuege beider Seiten kommen vom Browser des Spielers
       const { data: l } = await db.from("bot_live").select("color,moves").eq("id", bot).eq("user_id", user.id).maybeSingle();
       if (!l) return reply("Die Partie ist schon beendet.");
@@ -63,6 +98,7 @@ Deno.serve(async (req) => {
       p_fen: chess.fen(), p_result: result, p_reason: reason,
     });
     if (error) throw error;
+    if (!data) later(async () => { const { data: note } = await db.rpc("game_notice", { p_game: game, p_user: user.id }); await notify(db, note); });
     return reply(data);
   } catch (e) {
     console.error(e);

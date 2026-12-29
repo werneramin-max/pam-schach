@@ -5,8 +5,8 @@ Schach-App für eingeladene Leute: Konten, Live-Partien, Elo und Rangliste.
 ## Einrichten
 
 1. **Supabase:** Neues Projekt auf supabase.com anlegen, Region in Europa. Das Datenbank-Passwort gut aufheben.
-2. **Datenbank:** Im *SQL Editor* den Inhalt von `supabase/schema.sql` einfügen und einmal ausführen. Unten erscheint der erste Einladungscode. Er wird nicht verschickt, also notieren. Danach genauso `etappe-2.sql`, `etappe-3.sql`, `etappe-4.sql`, `etappe-5.sql`, `etappe-6.sql`, `etappe-7.sql`, `etappe-8.sql` und `etappe-9.sql` ausführen.
-3. **Zugprüfung:** Unter *Edge Functions* eine neue Funktion mit dem Namen `move` im Editor anlegen, `supabase/functions/move/index.ts` einfügen und veröffentlichen. In den Einstellungen der Funktion die JWT-Prüfung ausschalten, die Funktion prüft die Anmeldung selbst.
+2. **Datenbank:** Im *SQL Editor* den Inhalt von `supabase/schema.sql` einfügen und einmal ausführen. Unten erscheint der erste Einladungscode. Er wird nicht verschickt, also notieren. Danach genauso `etappe-2.sql`, `etappe-3.sql`, `etappe-4.sql`, `etappe-5.sql`, `etappe-6.sql`, `etappe-7.sql`, `etappe-8.sql`, `etappe-9.sql`, `etappe-10.sql` und `etappe-12.sql` ausführen (`etappe-11.sql` gehört zum Coach, siehe unten).
+3. **Zugprüfung:** Unter *Edge Functions* eine neue Funktion mit dem Namen `move` im Editor anlegen, `supabase/functions/move/index.ts` und als zweite Datei `push.ts` einfügen und veröffentlichen. In den Einstellungen der Funktion die JWT-Prüfung ausschalten, die Funktion prüft die Anmeldung selbst.
 4. **E-Mail-Bestätigung:** Unter *Authentication*, Anbieter *Email*, „Confirm email“ ausschalten. Der Einladungscode schützt die Registrierung, und der eingebaute Mailversand ist stark begrenzt.
 5. **Adresse eintragen:** Projekt-URL und öffentlichen Schlüssel („publishable“ oder „anon“) in `site/config.js` eintragen. Nie den „secret“- oder „service_role“-Schlüssel.
 6. **Veröffentlichen:** Im GitHub-Repository unter *Settings > Pages* als Quelle „GitHub Actions“ wählen.
@@ -27,7 +27,17 @@ Gewertete Bot-Partien liegen in der Tabelle `bot_live`. Die Funktion `move` prü
 
 ## Aufgaben
 
-`site/tasks.json` stammt aus `dev/make-tasks.mjs`: Schwache Bots spielen gegeneinander, die Engine sucht Stellungen mit genau einem guten Zug.
+`site/tasks.json` stammt aus `dev/make-tasks.mjs`: Schwache Bots spielen gegeneinander, die Engine sucht Stellungen mit genau einem guten Zug. Der größere Teil (`"l":1`) kommt aus der [Aufgabensammlung von Lichess](https://database.lichess.org/#puzzles) (CC0, gemeinfrei) und wurde mit `dev/pack-lichess.mjs` geprüft und verkleinert. `r` ist die Schwierigkeit, die Kennungen dürfen sich nicht ändern, daran hängt der Lernstand.
+
+Die Aufgabe des Tages berechnet `daily()` in `site/tasks.js` aus dem Datum. Wer die Aufgabenliste ändert, ändert damit auch die Aufgabe von heute. „Aus deinen Fehlern“ füllt sich beim Analysieren beendeter Partien. Rätsel auf Zeit und Genauigkeit meldet der Browser, sie zählen nicht für die Elo.
+
+## Benachrichtigungen
+
+Das Schlüsselpaar für Web Push erzeugt die Funktion `move` beim ersten Einschalten selbst und legt es in `push_keys` ab. Es gehört nicht ins Repo. Zugestellt wird nur über Google, Apple, Mozilla und Microsoft (Regel `push_host`). Wer die App gerade offen hat, bekommt keine Meldung. Auf dem iPhone geht es nur mit der App auf dem Home-Bildschirm.
+
+## Zu zweit gegen einen Bot
+
+Zwei Freunde ziehen abwechselnd, ohne Elo. Die Partie liegt in `team_games`, jeder Zug läuft über `move`. Den Bot rechnet der Browser, der gerade gezogen hat, nach acht Sekunden springt der andere ein. Tests: `node dev/e2e-duo.cjs` und `node dev/e2e-plus.cjs`.
 
 ## Passwort vergessen
 

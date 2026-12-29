@@ -14,6 +14,10 @@ import { after, takenHtml, leadBar } from "./lead.js";
 import { showAnalysis } from "./analysis.js";
 import { talkPanel } from "./talk.js";
 import { settingsView } from "./settings.js";
+import { sayHtml, saying, sayClick } from "./say.js";
+import { startPush, pushOff, tell } from "./push.js";
+import { teamView } from "./team.js";
+import { statsView } from "./stats.js";
 import { tasksView, taskView, endgameView } from "./tasks.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -27,6 +31,7 @@ const kind = (g) => `${g.rated ? "Gewertet" : "Freundschaftsspiel"}, ${timeText(
 
 let sb, session = null, leave = () => {}, toastTimer, visit = 0;
 // Laedt Daten fuer eine Seite. Ist man inzwischen woanders, bricht die alte Seite ab, statt die neue zu ueberschreiben.
+const review = (id) => (acc, list) => rpc("review_save", { p_game: id, p_acc: acc, p_tasks: list }); // Genauigkeit und eigene Fehler im Konto ablegen
 const STALE = new Error("verlassen");
 const forPage = async (data) => { const n = visit, d = await data.catch((e) => { throw n === visit ? e : STALE; }); if (n !== visit) throw STALE; return d; };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 4500); };
@@ -51,10 +56,10 @@ function tint() { const c = getComputedStyle($("#nav")).backgroundColor; $("meta
 function nav() {
   const at = location.hash, cafe = style() === "cafe", item = (href, name, icon, re) => `<a href="${href}" ${re.test(at) ? 'aria-current="page"' : ""}><i aria-hidden="true">${piece(icon, "w")}</i>${name}</a>`;
   document.body.classList.toggle("in", !!session); tint();
-  const pages = [item("#/", cafe ? "Tische" : "Spielen", "p", cafe ? /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell)/ : /^(#\/)?$|^#\/(bot|partie|zuschauen|einladen|duell|laeuft|freunde)/), cafe ? item("#/freunde", "Gästebuch", "n", /^#\/(freunde|laeuft)/) : "",
-    item("#/aufgaben", cafe ? "Rätselheft" : "Aufgaben", "b", /^#\/(aufgaben|coach)/), item("#/lernen", cafe ? "Bücherregal" : "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", cafe ? "Bestenliste" : "Rangliste", "k", /^#\/rangliste/)];
+  const pages = [item("#/", cafe ? "Tische" : "Spielen", "p", cafe ? /^(#\/)?$|^#\/(bot|team|partie|zuschauen|einladen|duell)/ : /^(#\/)?$|^#\/(bot|team|partie|zuschauen|einladen|duell|laeuft|freunde)/), cafe ? item("#/freunde", "Gästebuch", "n", /^#\/(freunde|laeuft)/) : "",
+    item("#/aufgaben", cafe ? "Rätselheft" : "Aufgaben", "b", /^#\/(aufgaben|coach)/), item("#/lernen", cafe ? "Bücherregal" : "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", cafe ? "Bestenliste" : "Rangliste", "k", /^#\/(rangliste|statistik)/)];
   $("#nav").innerHTML = `<a class="brand" href="#/"><img src="logo-192.png" alt="" width="40" height="40">Pam Schach</a><nav aria-label="Hauptmenü">${session ? pages.join("") : ""}</nav>
-    <div class="tools">${session ? `<span id="me">${meHtml()}</span>` : ""}<button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? `<button id="set" ${at === "#/einstellungen" ? 'aria-current="page"' : ""}>Einstellungen</button>` : ""}</div>`;
+    <div class="tools">${session ? `<a id="me" href="#/statistik" title="Deine Statistik">${meHtml()}</a>` : ""}<button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? `<button id="set" ${at === "#/einstellungen" ? 'aria-current="page"' : ""}>Einstellungen</button>` : ""}</div>`;
   $("#theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("pam-theme", t); nav(); };
   if (session) $("#set").onclick = () => { location.hash = "#/einstellungen"; };
 }
@@ -149,7 +154,7 @@ async function duelView(id) {
 
 async function rankView() {
   const [top, h2h] = await forPage(Promise.all([rpc("leaderboard"), rpc("head_to_head")]));
-  view.innerHTML = `<h1>Rangliste</h1><div class="panel scroll"><table><thead><tr><th>Platz</th><th>Name</th><th>Elo</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${top.map((p, i) => `<tr class="${p.me ? "me" : ""}"><td>${p.rated_games ? i + 1 : "–"}</td><td>${esc(p.username)}</td><td>${p.elo}</td><td>${p.wins}</td><td>${p.draws}</td><td>${p.losses}</td></tr>`).join("")}</tbody></table><p class="small muted" style="margin:.75rem 0 0">Hier zählen nur gewertete Partien, auch die gegen Bots. Einen Platz gibt es ab der ersten.</p></div>
+  view.innerHTML = `<h1>Rangliste</h1><p><a class="btn main" href="#/statistik">Deine Statistik und Abzeichen</a></p><div class="panel scroll"><table><thead><tr><th>Platz</th><th>Name</th><th>Elo</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${top.map((p, i) => `<tr class="${p.me ? "me" : ""}"><td>${p.rated_games ? i + 1 : "–"}</td><td>${esc(p.username)}</td><td>${p.elo}</td><td>${p.wins}</td><td>${p.draws}</td><td>${p.losses}</td></tr>`).join("")}</tbody></table><p class="small muted" style="margin:.75rem 0 0">Hier zählen nur gewertete Partien, auch die gegen Bots. Einen Platz gibt es ab der ersten.</p></div>
     <h2>Deine Bilanz, alle Partien</h2><div class="panel scroll">${h2h.length ? `<table class="h2h"><thead><tr><th>Gegner</th><th>Siege</th><th>Remis</th><th>Niederlagen</th></tr></thead><tbody>${h2h.map((r) => `<tr><td>${esc(r.opponent)}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td></tr>`).join("")}</tbody></table>` : '<p class="muted" style="margin:0">Noch keine beendete Partie.</p>'}</div>`;
 }
 
@@ -232,7 +237,7 @@ function botView(g = loadBot()) {
     const row = (c) => `<div class="name">${names[c]}${takenHtml(over ?? positions[shown], c)}</div>`; $("#top").innerHTML = row(white ? "b" : "w"); $("#bottom").innerHTML = row(white ? "w" : "b");
     lead((over ?? positions[shown]).fen, { [me]: "Du", [me === "w" ? "b" : "w"]: bot.name }, g.over || (!g.rated && !g.placement)); // keine Hilfe, solange es um Elo geht
     $("#status").innerHTML = g.over ? `<p class="result">${esc(g.text)}</p>${g.note ? `<p>${esc(g.note)}</p>` : ""}` : `<p>${turn() === me && !syncing ? "<b>Du bist am Zug.</b>" : syncing ? "Verbindung wird geprüft …" : waiting ? "Du entscheidest: zurücknehmen oder weiter?" : `${bot.name} überlegt …`}</p>`;
-    const acts = g.over ? `<button class="main" data-act="analyse">Partie analysieren</button>${own && !g.saved ? '<button data-act="save">Ergebnis speichern</button>' : ""}<button data-act="bots">Zu den Bots</button>`
+    const acts = g.over ? `<button class="main" data-act="analyse">Partie analysieren</button>${g.placement ? "" : '<button data-act="again">Revanche</button>'}${own && !g.saved ? '<button data-act="save">Ergebnis speichern</button>' : ""}<button data-act="bots">Zu den Bots</button>`
       : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${g.rated && g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
@@ -331,8 +336,11 @@ function botView(g = loadBot()) {
     if (d.act === "go") { talk(""); draw(); think(); }
     if (d.act === "coach") { g.coach = !g.coach; talk(""); hint = null; save(); draw(); think(); }
     if (d.act === "save") run(b, upload);
+    if (d.act === "again") { const color = me === "w" ? "b" : "w", go = () => /^#\/bot(\/gewertet)?$/.test(location.hash) ? route() : 0;
+      if (g.rated) run(b, async () => { await queue; await rpc("start_rated_bot", { p_level: g.level, p_color: color }); if (!alive) return; if (location.hash === "#/bot/gewertet") go(); else location.hash = "#/bot/gewertet"; });
+      else { const at = location.hash; beginBot(g.level, color, !!g.coach, false); if (at === location.hash) go(); } }
     if (d.act === "bots") location.hash === "#/bots" ? route() : (location.hash = "#/bots");
-    if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive); }
+    if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive, { foe: bot.name, save: review(g.id) }); }
     if (d.act === "resign" && g.rated) run(b, giveUp);
     else if (d.act === "resign") { if (!g.moves.length) { storeBot(null); location.hash = "#/bots"; } else if (confirm("Partie wirklich aufgeben?")) finish(0, "Aufgabe"); } };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
@@ -420,13 +428,14 @@ async function gameView(id) {
   let g = null, me, chess = new Chess(), positions = [], shown = 0, flipped = false, pending = false, alive = true, offset = 0, busy = false, flagAt = 0, over = null, hush = null, known = 0;
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="lead" role="status" hidden></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
     <aside class="panel"><h2 id="info">&nbsp;</h2><div id="status" aria-live="polite"></div><div class="moves"></div>
-    ${CONTROLS}<div class="btns" id="acts"></div><div id="ask"></div><div id="analysis"></div></aside></div>`;
+    ${CONTROLS}${sayHtml}<div class="btns" id="acts"></div><div id="ask"></div><div id="analysis"></div></aside></div>`;
   const board = createBoard($(".board"), (f, t, p) => play(f, t, p)), white = () => flipped ? me === "b" : me === "w";
   const lead = leadBar($(".lead"), () => alive);
   const turn = () => g.moves.length % 2 ? "b" : "w";
   const canMove = () => g.status === "active" && turn() === me && shown === g.moves.length && !pending;
 
   function accept(n) {
+    if (g && !g.rematch?.game_id && n.rematch?.game_id) { location.hash = `#/partie/${n.rematch.game_id}`; return; } // Revanche angenommen
     const first = !g, was = g?.moves.length, ended = g && g.status === "active" && n.status !== "active";
     offset = Date.parse(n.now) - Date.now(); g = n; me = session.user.id === g.white ? "w" : "b";
     if (first || was !== g.moves.length || chess.history().length !== g.moves.length) {
@@ -446,13 +455,14 @@ async function gameView(id) {
   function draw() {
     const p = positions[shown], asWhite = white();
     board.set(over ? { ...over, white: asWhite, me } : { ...p, white: asWhite, me, movable: canMove(), premove: g.status === "active" && !canMove() && shown === positions.length - 1 });
-    const who = (col) => { const n = col === "w" ? "white" : "black", delta = g[n + "_delta"]; return `<div class="name">${esc(g[n + "_name"])} <span class="muted">${g[n + "_now"] ?? ""}</span>${deltaHtml(delta)}${takenHtml(over ?? p, col)}</div>${g.base_ms ? `<div class="clock" data-c="${col}"></div>` : ""}`; };
+    const who = (col) => { const n = col === "w" ? "white" : "black", delta = g[n + "_delta"]; return `<div class="name">${esc(g[n + "_name"])} <span class="muted">${g[n + "_now"] ?? ""}</span>${deltaHtml(delta)}${saying(g.says, col === me)}${takenHtml(over ?? p, col)}</div>${g.base_ms ? `<div class="clock" data-c="${col}"></div>` : ""}`; };
     $("#top").innerHTML = who(asWhite ? "b" : "w"); $("#bottom").innerHTML = who(asWhite ? "w" : "b");
     lead((over ?? p).fen, { w: me === "w" ? "Du" : g.white_name, b: me === "b" ? "Du" : g.black_name }, g.status !== "active"); // keine Hilfe waehrend der Partie
     $("#info").textContent = kind(g);
     const offer = g.draw_offer && g.draw_offer !== me;
-    $("#status").innerHTML = g.status !== "active" ? `<p class="result">${resultText()}</p>` : `<p>${turn() === me ? "<b>Du bist am Zug.</b>" : "Dein Gegner ist am Zug."}${g.draw_offer === me ? " Remis angeboten." : ""}</p>${offer ? "<p>Dein Gegner bietet Remis an.</p>" : ""}`;
-    const acts = g.status !== "active" ? `${g.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `${offer ? '<button class="main" data-act="accept_draw">Remis annehmen</button><button data-act="decline_draw">Ablehnen</button>' : `<button data-act="offer_draw" ${g.draw_offer === me ? "disabled" : ""}>Remis anbieten</button>`}<button data-act="resign">${g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
+    $("#status").innerHTML = g.status !== "active" ? `<p class="result">${resultText()}</p>${g.rematch && !g.rematch.mine && !g.rematch.game_id ? `<p><b>${esc(g[me === "w" ? "black_name" : "white_name"])}</b> möchte Revanche.</p>` : ""}` : `<p>${turn() === me ? "<b>Du bist am Zug.</b>" : "Dein Gegner ist am Zug."}${g.draw_offer === me ? " Remis angeboten." : ""}</p>${offer ? "<p>Dein Gegner bietet Remis an.</p>" : ""}`;
+    const back = !g.white || !g.black ? "" : g.rematch?.game_id ? "Zur Revanche" : g.rematch?.mine ? "Revanche angefragt …" : g.rematch ? "Revanche annehmen" : "Revanche";
+    const acts = g.status !== "active" ? `${back ? `<button data-act="rematch" class="${g.rematch && !g.rematch.mine ? "main" : ""}" ${g.rematch?.mine && !g.rematch.game_id ? "disabled" : ""}>${back}</button>` : ""}${g.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `${offer ? '<button class="main" data-act="accept_draw">Remis annehmen</button><button data-act="decline_draw">Ablehnen</button>' : `<button data-act="offer_draw" ${g.draw_offer === me ? "disabled" : ""}>Remis anbieten</button>`}<button data-act="resign">${g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
     if (!hush && g.status !== "active" && g.moves.length > 1) hush = gameTalk(id, () => ({ moves: g.moves, positions, shown, me, over: true, info: `Gegner: ${g[me === "w" ? "black_name" : "white_name"]}. ${resultText()}` })); // erst nach dem Ende
@@ -477,7 +487,7 @@ async function gameView(id) {
     catch (e) { if (alive && !g) view.innerHTML = `<div class="panel auth"><h1>Partie nicht verfügbar</h1><p>${esc(e.message)}</p><a href="#/">Zur Startseite</a></div>`; }
     finally { busy = false; }
   }
-  async function act(a) { try { await rpc("game_action", { p_game: id, p_action: a }); await refresh(); } catch (e) { toast(e.message); } }
+  async function act(a) { try { await rpc("game_action", { p_game: id, p_action: a }); if (a !== "check_time" && a !== "decline_draw") tell("game", id); await refresh(); } catch (e) { toast(e.message); } }
 
   async function play(from, to, promotion) {
     const ply = g.moves.length, fen = positions[shown].fen;
@@ -496,13 +506,16 @@ async function gameView(id) {
   const go = (n) => { if (pending || !g) return; shown = Math.max(0, Math.min(g.moves.length, n)); over = null; draw(); };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys);
+  const again = async () => { const r = await rpc("rematch", { p_game: id }); if (r.game_id) { location.hash = `#/partie/${r.game_id}`; return; } tell("challenge", r.challenge_id); await refresh(); };
   $("aside").onclick = (e) => { const b = e.target.closest("button"); if (!b || !g) return; const d = b.dataset;
+    if (sayClick(b, (n) => run(null, async () => { await rpc("say", { p_game: id, p_n: n }); await refresh(); }))) return;
+    if (d.act === "rematch") { b.disabled = true; again().catch((x) => { b.disabled = false; toast(x.message); }); return; }
     if (b.id === "flip") { flipped = !flipped; draw(); }
     if (d.ply || d.go) go(goTo(d, shown, g.moves.length));
     if (d.act === "home") location.hash = "#/";
-    else if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive); }
+    else if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive, { foe: g[me === "w" ? "black_name" : "white_name"], save: review(id) }); }
     else if (d.act && (d.act !== "resign" || g.moves.length < 2 || confirm("Partie wirklich aufgeben?"))) run(b, () => act(d.act)); };
-  const t1 = setInterval(tick, 100), t2 = setInterval(() => { if (!g || g.status === "active") refresh(); }, 2000);
+  const t1 = setInterval(tick, 100), t2 = setInterval(() => { if (!g || g.status === "active" || (!document.hidden && Date.now() + offset - Date.parse(g.finished_at) < 9e5)) refresh(); }, 2000); // danach noch 15 Minuten fuer Revanche und Reaktionen
   const ch = sb.channel(`game-${id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "games", filter: `id=eq.${id}` }, refresh).subscribe();
   leave = () => { alive = false; hush?.(); clearInterval(t1); clearInterval(t2); sb.removeChannel(ch); board.destroy(); removeEventListener("keydown", keys); };
   await refresh();
@@ -571,6 +584,10 @@ async function route() {
     if (page === "partie" && arg) await gameView(arg);
     else if (page === "zuschauen" && arg) await watchView(arg);
     else if (page === "duell" && arg) await duelView(arg);
+    else if ((page === "team" && arg) || page === "statistik") {
+      view.innerHTML = '<p class="muted">Wird geladen …</p>'; const ctx = { view, rpc, sb, toast, run, esc, piece, REASONS, CONTROLS, drawMoves, replay, goTo, here: () => n === visit };
+      const end = await (page === "team" ? teamView(ctx, arg) : statsView(ctx)); if (n === visit) leave = end; else end();
+    }
     else if (page === "raenge") await ranksView();
     else if (page === "neues-passwort") newPasswordView();
     else if (page === "rangliste") await rankView();
@@ -580,12 +597,12 @@ async function route() {
     else if (page === "bot") botView();
     else if (page === "lernen" && arg) lessonView(arg, mode === "ueben");
     else if (page === "lernen") await learnView();
-    else if (page === "einstellungen") leave = settingsView(view, () => sb.auth.signOut(), nav);
+    else if (page === "einstellungen") leave = settingsView(view, async () => { await pushOff().catch(() => {}); await sb.auth.signOut(); }, nav);
     else if (page === "aufgaben") {
-      const ctx = { view, rpc, toast, piece, sb }, here = location.hash;
+      const ctx = { view, rpc, toast, piece, sb, esc, here: () => n === visit };
       view.innerHTML = '<p class="muted">Wird geladen …</p>';
       const end = await (!arg ? tasksView(ctx) : arg.startsWith("e-") ? endgameView(ctx, arg) : taskView(ctx, arg));
-      if (location.hash === here) leave = end; else end();
+      if (n === visit) leave = end; else end();
     }
     else if (page === "einladen") showHome("neu", decodeURIComponent(arg ?? ""));
     else showHome(["laeuft", "freunde"].includes(page) ? page : "neu");
@@ -601,5 +618,6 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
   if (back.get("type") === "recovery" && session) history.replaceState(null, "", "#/neues-passwort");
   else if (back.has("error") || back.get("type") === "recovery") history.replaceState(null, "", session ? "#/" : "#/passwort/abgelaufen");
   addEventListener("hashchange", route);
+  startPush(sb, rpc, () => session, config);
   await route();
 }
