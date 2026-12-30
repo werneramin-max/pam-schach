@@ -49,8 +49,10 @@ export function createBoard(board, onMove) {
     const all = [...(st.arrows ?? []), ...marks]; if (!all.length) return "";
     return `<svg class="arrows" viewBox="0 0 800 800" aria-hidden="true">${all.map(({ from, to, c = "y" }) => {
       const [x1, y1] = mid(from); if (from === to) return `<circle class="a-${c}" cx="${x1}" cy="${y1}" r="43" fill="none" stroke-width="8"/>`;
-      const [x2, y2] = mid(to), d = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / d, uy = (y2 - y1) / d, hx = x2 - ux * 42, hy = y2 - uy * 42;
-      return `<g class="a-${c}"><line x1="${x1 + ux * 30}" y1="${y1 + uy * 30}" x2="${hx}" y2="${hy}" stroke-width="19"/><polygon points="${x2 - ux * 2},${y2 - uy * 2} ${hx - uy * 27},${hy + ux * 27} ${hx + uy * 27},${hy - ux * 27}" stroke="none"/></g>`; }).join("")}</svg>`;
+      const [x2, y2] = mid(to), dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1), knight = dx + dy === 300 && dx && dy; // Springerzug: erst zwei Felder gerade, dann um die Ecke
+      const [ex, ey] = !knight ? [x1, y1] : dx > dy ? [x2, y1] : [x1, y2], unit = (ax, ay, bx, by) => { const d = Math.hypot(bx - ax, by - ay); return [(bx - ax) / d, (by - ay) / d]; };
+      const [sx, sy] = knight ? unit(x1, y1, ex, ey) : unit(x1, y1, x2, y2), [ux, uy] = unit(ex, ey, x2, y2), hx = x2 - ux * 42, hy = y2 - uy * 42;
+      return `<g class="a-${c}"><polyline points="${x1 + sx * 30},${y1 + sy * 30} ${knight ? `${ex},${ey} ` : ""}${hx},${hy}" fill="none" stroke-width="19"/><polygon points="${x2 - ux * 2},${y2 - uy * 2} ${hx - uy * 27},${hy + ux * 27} ${hx + uy * 27},${hy - ux * 27}" stroke="none"/></g>`; }).join("")}</svg>`;
   }
   function draw() {
     if (dead) return;

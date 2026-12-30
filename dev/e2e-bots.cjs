@@ -23,7 +23,7 @@ const U = "http://localhost:8080/", out = process.argv[3];
   await p.click("[data-act=coach]"); assert.equal(await p.locator("[data-act=tip]").count(), 0); await mv("f1", "c4"); await p.waitForFunction(() => document.querySelectorAll(".moves button").length === 6); console.log("ok Coach aus, Bot zieht");
   // Matt und Analyse
   await set(["e4", "e5", "Qh5", "Nc6", "Qg5", "a6", "Qh5", "a5", "Bc4", "Nf6"]); await mv("h5", "f7"); await p.waitForSelector("text=Du hast gewonnen: Schachmatt");
-  await p.click("[data-act=analyse]"); await p.waitForSelector("text=Das kannst du verbessern", { timeout: 40000 }); await p.click(".spot button >> nth=0"); await p.waitForSelector("text=Was ist passiert?"); assert.equal(await p.locator(".arrows line").count(), 2); console.log("ok Analyse:", await p.textContent(".why")); await p.screenshot({ path: out + "/analyse.png", fullPage: true }); await p.click("[data-play=bad]"); await p.waitForSelector("#cap:has-text('2. Gegner')");
+  await p.click("[data-act=analyse]"); await p.waitForSelector("text=Das kannst du verbessern", { timeout: 40000 }); await p.click(".spot button >> nth=0"); await p.waitForSelector("text=Was ist passiert?"); assert.equal(await p.locator(".arrows polyline").count(), 2); console.log("ok Analyse:", await p.textContent(".why")); await p.screenshot({ path: out + "/analyse.png", fullPage: true }); await p.click("[data-play=bad]"); await p.waitForSelector("#cap:has-text('2. Gegner')");
   // Einstufung: kein Coach, zwei Niederlagen ergeben 500
   for (const n of [1, 2]) {
     await p.goto(U + "#/bots"); await p.click("[data-place]"); await p.waitForSelector("text=Einstufung"); assert.equal(await p.locator("[data-act=tip],[data-act=coach],[data-act=back]").count(), 0);
