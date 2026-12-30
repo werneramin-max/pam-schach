@@ -18,6 +18,7 @@ import { sayHtml, saying, sayClick } from "./say.js";
 import { startPush, pushOff, tell } from "./push.js";
 import { teamView } from "./team.js";
 import { statsView } from "./stats.js";
+import { rpc, offline, startSession, savedSession, keepLoaded } from "./offline.js";
 import { tasksView, taskView, endgameView } from "./tasks.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -35,11 +36,6 @@ const review = (id) => (acc, list) => rpc("review_save", { p_game: id, p_acc: ac
 const STALE = new Error("verlassen");
 const forPage = async (data) => { const n = visit, d = await data.catch((e) => { throw n === visit ? e : STALE; }); if (n !== visit) throw STALE; return d; };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 4500); };
-async function rpc(name, args) {
-  const { data, error } = await sb.rpc(name, args);
-  if (error) throw new Error(error.code === "P0001" ? error.message : "Keine Verbindung zum Server. Bitte gleich noch einmal versuchen.");
-  return data;
-}
 // Fuehrt eine Aktion aus, sperrt so lange den Knopf und zeigt Fehler an.
 async function run(btn, fn) {
   if (btn) btn.disabled = true;
@@ -582,6 +578,9 @@ async function route() {
   nav();
   if (!session && page === "passwort") return forgotView(arg === "abgelaufen" ? "Der Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an." : "");
   if (!session) return authView(page === "start" ? decodeURIComponent(arg ?? "") : undefined);
+  if (offline() && (/^(partie|zuschauen|duell|team|raenge|coach|neues-passwort)$/.test(page) || (page === "statistik" && arg) || (page === "bot" && arg === "gewertet"))) {
+    view.innerHTML = '<div class="panel auth" id="nonet"><h1>Dafür brauchst du Internet</h1><p>Sobald wieder Netz da ist, geht es hier von selbst weiter. Bis dahin kannst du üben:</p><div class="btns"><a class="btn main" href="#/aufgaben">Aufgaben und Endspiele</a><a class="btn" href="#/lernen">Eröffnungen</a><a class="btn" href="#/bots">Bots</a></div></div>'; return;
+  }
   try {
     if (page === "partie" && arg) await gameView(arg);
     else if (page === "zuschauen" && arg) await watchView(arg);
@@ -599,7 +598,7 @@ async function route() {
     else if (page === "bot") botView();
     else if (page === "lernen" && arg) lessonView(arg, mode === "ueben");
     else if (page === "lernen") await learnView();
-    else if (page === "einstellungen") leave = settingsView(view, async () => { await pushOff().catch(() => {}); await sb.auth.signOut(); }, nav);
+    else if (page === "einstellungen") leave = settingsView(view, async () => { if (offline()) { toast("Abmelden geht nur mit Internet."); return; } await pushOff().catch(() => {}); await sb.auth.signOut(); }, nav);
     else if (page === "aufgaben") {
       const ctx = { view, rpc, toast, piece, sb, esc, here: () => n === visit };
       view.innerHTML = '<p class="muted">Wird geladen …</p>';
@@ -615,11 +614,14 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 } else {
   const back = new URLSearchParams(location.hash.slice(1)); // Rueckkehr aus der E-Mail
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  session = (await sb.auth.getSession()).data.session;
-  sb.auth.onAuthStateChange((_e, s) => { const changed = s?.user.id !== session?.user.id; session = s; if (changed) setTimeout(route, 0); });
+  session = await startSession(sb, config, () => session ?? savedSession(), (off, sent) => { // Netz weg oder wieder da
+    if (!session && !savedSession()) return; toast(off ? "Kein Internet. Üben geht trotzdem, Ergebnisse trage ich später nach." : sent ? `Wieder online. ${sent === 1 ? "1 Ergebnis" : `${sent} Ergebnisse`} nachgetragen.` : "Wieder online.");
+    if (!off && $("#nonet")) route(); if (!off) setTimeout(keepLoaded, 3000);
+  });
+  sb.auth.onAuthStateChange((_e, s) => { if (!s && savedSession()) return; /* nur kein Netz zum Erneuern */ const changed = s?.user.id !== session?.user.id; session = s; if (changed) setTimeout(route, 0); });
   if (back.get("type") === "recovery" && session) history.replaceState(null, "", "#/neues-passwort");
   else if (back.has("error") || back.get("type") === "recovery") history.replaceState(null, "", session ? "#/" : "#/passwort/abgelaufen");
   addEventListener("hashchange", route);
-  startPush(sb, rpc, () => session, config);
+  startPush(sb, rpc, () => session, config); setTimeout(keepLoaded, 6000);
   await route();
 }

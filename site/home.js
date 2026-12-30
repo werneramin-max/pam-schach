@@ -1,3 +1,4 @@
+import { offline } from "./offline.js";
 import { Chess } from "./vendor/chess.js";
 import { piece } from "./pieces.js";
 import { BOTS, LADDER, BOT_PIECE } from "./bots.js";
@@ -138,7 +139,7 @@ export function homeView(ctx, tab = "neu", wish = "") {
     if (!alive) return;
     if (!d.me) { await signOut(); return; }
     const active = d.games.filter((g) => g.status === "active"), fresh = known && active.find((g) => !known.has(g.id)); // Einladung angenommen: direkt zur Partie
-    known = new Set(d.games.map((g) => g.id));
+    known = offline() ? null : new Set(d.games.map((g) => g.id)); // ohne Netz ist die Liste alt, danach nicht in eine Partie springen
     if (fresh) { location.hash = `#/partie/${fresh.id}`; return; }
     const key = JSON.stringify([d, friends, watch, !!stats, duos, pushState(), localStorage.getItem("pam-push-nein")]); if (key === last) return; last = key;
     me = { ...d.me, games: d.games }; all = friends; live = watch.games; teams = duos; setMe(me);

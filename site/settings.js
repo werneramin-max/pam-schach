@@ -1,3 +1,4 @@
+import { offlinePanel } from "./offline.js";
 import { SETS, piece, pieceSet, setPieces } from "./pieces.js";
 import { wordy, setWordy } from "./notation.js";
 import { BOARDS, PATTERNS, FRAMES, COMBOS, look, change, alike } from "./look.js";
@@ -29,7 +30,7 @@ export function settingsView(view, signOut, restyle) {
   const pushDo = async (b, fn, text) => { b.disabled = true; try { await fn(); all(null); view.querySelector("#pushsay").textContent = text; } catch (e) { b.disabled = false; view.querySelector("#pushsay").textContent = e.message; } };
   let demo;
   const draw = () => {
-    view.querySelector("#opts").innerHTML = `${pushHtml()}
+    view.querySelector("#opts").innerHTML = `<section class="panel" id="unterwegs"></section>${pushHtml()}
       <section class="panel"><h2>Musik und Geräusche</h2><p class="small muted">Gilt auf diesem Gerät. Der Ton startet beim ersten Tippen.</p><label class="check"><input type="checkbox" data-ton="music" ${ton.music ? "checked" : ""}> Hintergrundmusik</label><label>Lautstärke der Musik<input type="range" data-ton="mvol" min="0" max="100" value="${ton.mvol}"></label>
         <p class="small muted" style="margin:0 0 .5rem">Wähl so viele Stücke aus, wie du magst. Sie wechseln sich alle drei Minuten ab. Was du antippst, hörst du sofort.</p><div class="tracks">${Object.entries(TRACKS).map(([id, [n, t]]) => `<button data-track="${id}" aria-pressed="${ton.tracks.includes(id)}"><b>${n}</b><span class="small muted">${t}</span></button>`).join("")}</div>
         <div class="btns"><button data-act="alltracks">${ton.tracks.length === Object.keys(TRACKS).length ? "Alle abwählen" : "Alle auswählen"}</button><button data-act="skip">Nächstes Stück</button></div><p class="small muted" id="song" role="status"></p>
@@ -44,7 +45,7 @@ export function settingsView(view, signOut, restyle) {
       <section class="panel"><h2>Details</h2><label>Größe der Figuren<input type="range" data-size min="70" max="100" step="1" value="${look.size}"></label>${tick("coords", "Buchstaben und Zahlen am Rand zeigen")}${tick("dots", "Mögliche Züge als Punkte zeigen")}${tick("lead", "Zeigen, wer besser steht (nur in Übungspartien, beim Zuschauen und nach dem Ende)")}<button data-act="reset">Alles auf Anfang</button></section>
       <section class="panel"><h2>Schreibweise der Züge</h2><label class="check"><input type="checkbox" id="words" ${wordy() ? "checked" : ""}> Züge in Worten zeigen, zum Beispiel „Läufer nach b5, Schach“ statt „Lb5+“</label><h2>So liest man die Kurzform</h2>${LEGEND}</section>
       <section class="panel"><h2>Als App installieren</h2><p><b>iPhone und iPad${ios ? " (dieses Gerät)" : ""}:</b> Öffne diese Seite in Safari, tippe auf Teilen und dann auf „Zum Home-Bildschirm“.</p><p><b>Mac:</b> In Safari „Ablage“ und „Zum Dock hinzufügen“.</p><p style="margin:0"><b>Windows und Android:</b> In Chrome oder Edge im Menü „App installieren“.</p></section>
-      <button data-act="out">Abmelden</button>`;
+      <button data-act="out">Abmelden</button>`; offlinePanel(view.querySelector("#unterwegs"));
   };
   const song = () => { const now = playing().now, box = view.querySelector("#song"), n = ton.tracks.length; if (!box) return; box.textContent = now ? `Läuft gerade: ${TRACKS[now][0]}` : ton.music ? "" : n ? "Die Musik ist aus." : "Kein Stück ausgewählt, die Musik ist aus."; view.querySelector("[data-act=skip]").disabled = !now || n < 2; for (const b of view.querySelectorAll("[data-track]")) b.classList.toggle("now", b.dataset.track === now); };
   addEventListener("pam-lied", song);

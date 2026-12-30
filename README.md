@@ -54,3 +54,7 @@ Nur bestätigte Freunde dürfen zuschauen, bei Duellen müssen beide Spieler es 
 ## Zwei Stile
 
 In den Einstellungen wählt man „Brett zuerst“ (`site/brett.css`) oder „Café Pam“ (`site/cafe.css`). Gemeinsames steht in `site/style.css`, die Startseite beider Stile in `site/home.js`, das Umschalten in `site/skin.js`. Test: `node dev/e2e-style.cjs <Code1,Code2> <Bilderordner>`. Die Schriften in `site/fonts` stehen unter der SIL Open Font License.
+
+## Ohne Internet
+
+`site/offline.js` lädt auf Wunsch alle Dateien aus `site/dateien.json` aufs Gerät, `site/sw.js` liefert sie ohne Netz aus. Ergebnisse warten in einer Liste und werden nachgetragen. Die Dateiliste schreibt `node dev/dateien.mjs`, das läuft auch bei jedem Veröffentlichen. Test: `dev/e2e-offline.cjs`.
