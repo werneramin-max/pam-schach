@@ -27,8 +27,8 @@ export function leadBar(el, alive) {
     return `${who} ${du ? "stehst" : "steht"} ${n < 150 ? "etwas besser" : n < 400 ? "deutlich besser" : "auf Gewinn"} (+${(n / 100).toFixed(1).replace(".", ",")})`;
   };
   const paint = (r, names) => { el.innerHTML = `<i style="width:${r.share}%"></i><span>${r.end ?? ""}</span>`; el.classList.remove("wait"); if (!r.end) el.lastChild.textContent = say(r.cp, r.mate, names); };
-  return async (fen, names, on) => {
-    el.hidden = !on || !look.lead; if (el.hidden) { now = ""; return; }
+  return async (fen, names, on, force) => { // force: auch wenn der Balken in den Einstellungen aus ist
+    el.hidden = !on || (!look.lead && !force); if (el.hidden) { now = ""; return; }
     if (fen === now) return; now = fen;
     if (!seen.has(fen)) {
       const c = new Chess(fen), white = c.turn() === "w";

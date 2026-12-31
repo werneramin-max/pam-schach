@@ -1,7 +1,7 @@
 // Ueben ohne Internet. Drei Teile: (1) alle Dateien der App aufs Geraet laden, sw.js liefert sie ohne Netz aus.
 // (2) Lesende Serveraufrufe merken sich ihre letzte Antwort. (3) Ergebnisse ohne Netz kommen in eine Warteschlange und werden spaeter nachgetragen.
 const CACHE = "pam-app-", READY = "pam-offline", home = new URL("./", location.href).href, NEED = "Dafür brauchst du Internet.", DAYS = [0, 1, 3, 7, 14, 30], DAY = 864e5;
-const READS = ["learn_status", "own_list", "daily_status", "rush_board", "home", "friend_list", "friends_live", "team_list", "bot_status", "leaderboard", "head_to_head", "my_stats", "badge_check"];
+const READS = ["learn_status", "own_list", "daily_status", "rush_board", "home", "friend_list", "friends_live", "team_list", "bot_status", "leaderboard", "head_to_head", "my_stats", "badge_check", "board_list"];
 let sb, config, uid = () => null, onChange = () => {}, off = false, wake, gone = new Promise((r) => { wake = r; }), timer, flushing = null;
 const read = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
@@ -75,6 +75,8 @@ const WRITES = {
     if (g.p_score === 0 && (g.p_moves.length + (g.p_color === "w" ? 1 : 0)) >> 1 < 2) return; // abgebrochen, zaehlt nicht
     const s = get("bot_status"); if (s) put("bot_status", { ...s, games: [{ id: g.p_id, level: g.p_level, color: g.p_color, moves: g.p_moves, score: g.p_score, placement: false, rated: false, delta: null, created_at: new Date().toISOString() }, ...s.games] });
   },
+  board_save({ p_id, p_name, p_start, p_moves }) { put("board_list", [{ id: p_id, name: p_name, start: p_start, moves: p_moves }, ...(get("board_list") ?? [])]); },
+  board_delete({ p_id }) { put("board_list", (get("board_list") ?? []).filter((x) => x.id !== p_id)); },
   review_save({ p_tasks }) {
     const list = get("own_list") ?? [], fresh = p_tasks.filter((t) => !list.some((x) => x.id === t.id)); put("own_list", [...fresh.map((t) => ({ ...t, at: new Date().toISOString() })), ...list]); return fresh.length;
   },
