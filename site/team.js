@@ -4,6 +4,7 @@ import { BOTS, botMove } from "./bots.js";
 import { after, takenHtml, leadBar } from "./lead.js";
 import { showAnalysis } from "./analysis.js";
 import { sayHtml, saying, sayClick } from "./say.js";
+import { crown } from "./crown.js";
 // Zu zweit gegen einen Bot: a und b ziehen abwechselnd fuer dieselbe Farbe. Die Partie liegt auf dem Server, ohne Elo.
 // Den Zug des Bots rechnet der Browser, der gerade gezogen hat. Meldet er sich nicht, springt nach acht Sekunden der andere ein.
 export const teamTurn = (t) => (t.moves.length % 2 === 0) !== (t.color === "w") ? "bot" : (t.moves.length >> 1) % 2 ? "b" : "a";
@@ -17,16 +18,17 @@ export async function teamView(ctx, id) {
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="lead" role="status" hidden></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
     <aside class="panel"><h2>Zu zweit gegen ${bot.name}</h2><p class="small muted">Du und ${esc(mate)} zieht abwechselnd. Ohne Elo.</p><div id="status" aria-live="polite"></div><div class="moves"></div>${CONTROLS}${sayHtml}<div class="btns" id="acts"></div><div id="analysis"></div></aside></div>`;
   const board = createBoard($(".board"), mine), lead = leadBar($(".lead"), () => alive);
+  const king = crown({ view, rpc, toast, esc, alive: () => alive, redraw: () => draw(), get: () => positions[shown] && { fen: positions[shown].fen, me: t.color, on: t.score === null && !over && !pending && shown === positions.length - 1 && teamTurn(t) !== "bot" } });
   function draw() {
     const white = (t.color === "w") !== flipped, end = t.score !== null, who = teamTurn(t), live = shown === positions.length - 1;
-    board.set(over ? { ...over, white, me: t.color } : { ...positions[shown], white, me: t.color, movable: !end && !pending && live && who === t.me, premove: false });
+    board.set(over ? { ...over, white, me: t.color } : { ...positions[shown], white, me: t.color, arrows: king.arrows(), movable: !end && !pending && live && who === t.me, premove: false });
     const row = (c) => `<div class="name">${c === foe ? `${bot.name} <span class="muted">etwa ${bot.elo}</span>` : `Du und ${esc(mate)}${saying(t.says, true)}${saying(t.says, false)}`}${takenHtml(over ?? positions[shown], c)}</div>`;
     $("#top").innerHTML = row(white ? "b" : "w"); $("#bottom").innerHTML = row(white ? "w" : "b");
     lead((over ?? positions[shown]).fen, { [t.color]: "Ihr", [foe]: bot.name }, end);
     $("#status").innerHTML = end ? `<p class="result">${t.score === 1 ? "Ihr habt gewonnen" : t.score ? "Remis" : "Ihr habt verloren"}: ${REASONS[t.reason] ?? ""}</p>` : `<p>${who === t.me ? "<b>Du bist am Zug.</b>" : who === "bot" ? `${bot.name} überlegt …` : `<b>${esc(mate)}</b> ist am Zug.`}</p>`;
     const acts = end ? `${t.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `<button data-act="quit">${early(t) ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
-    drawMoves(t.moves, shown);
+    drawMoves(t.moves, shown); king.update();
   }
   function accept(n) {
     const live = !positions.length || shown >= positions.length - 1 || pending, same = positions.length === n.moves.length + 1 && String(t.moves) === String(n.moves);

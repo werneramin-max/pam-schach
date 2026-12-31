@@ -17,6 +17,7 @@ import { settingsView } from "./settings.js";
 import { sayHtml, saying, sayClick } from "./say.js";
 import { startPush, pushOff, tell } from "./push.js";
 import { teamView } from "./team.js";
+import { crown } from "./crown.js";
 import { statsView } from "./stats.js";
 import { rpc, offline, startSession, savedSession, keepLoaded } from "./offline.js";
 import { tasksView, taskView, endgameView } from "./tasks.js";
@@ -222,6 +223,7 @@ function botView(g = loadBot()) {
     <aside class="panel"><h2>${g.placement ? "Einstufung" : g.rated ? "Gewertete Partie" : "Übungspartie"}</h2><div id="status" aria-live="polite"></div><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div><div id="ask"></div><div id="analysis"></div></aside></div>`;
   const board = createBoard($(".board"), mine);
   const lead = leadBar($(".lead"), () => alive);
+  const king = crown({ view, rpc, toast, esc, alive: () => alive, redraw: () => draw(), get: () => ({ fen: positions[shown].fen, me, on: !g.over && !g.rated && !g.placement && !over && shown === g.moves.length }) });
   const last = () => positions.at(-1).fen, turn = () => (g.moves.length % 2 ? "b" : "w");
   const talk = (html) => { waiting = false; arrows = null; $("#talk").innerHTML = html ? `<div class="talk">${html}</div>` : ""; };
   const save = () => { if (own) { storeBot(g); share(); } };
@@ -234,10 +236,11 @@ function botView(g = loadBot()) {
   }
   function draw() {
     const white = (me === "w") !== flipped, names = { [me]: "Du", [me === "w" ? "b" : "w"]: `${bot.name} <span class="muted">etwa ${bot.elo}</span>` };
-    board.set(over ? { ...over, white, me } : { ...positions[shown], white, me, hint, arrows, movable: !g.over && !syncing && turn() === me && shown === g.moves.length, premove: !g.over && turn() !== me && shown === g.moves.length });
+    board.set(over ? { ...over, white, me } : { ...positions[shown], white, me, hint, arrows: arrows ?? king.arrows(), movable: !g.over && !syncing && turn() === me && shown === g.moves.length, premove: !g.over && turn() !== me && shown === g.moves.length });
     const row = (c) => `<div class="name">${names[c]}${takenHtml(over ?? positions[shown], c)}</div>`; $("#top").innerHTML = row(white ? "b" : "w"); $("#bottom").innerHTML = row(white ? "w" : "b");
     lead((over ?? positions[shown]).fen, { [me]: "Du", [me === "w" ? "b" : "w"]: bot.name }, g.over || (!g.rated && !g.placement)); // keine Hilfe, solange es um Elo geht
     $("#status").innerHTML = g.over ? `<p class="result">${esc(g.text)}</p>${g.note ? `<p>${esc(g.note)}</p>` : ""}` : `<p>${turn() === me && !syncing ? "<b>Du bist am Zug.</b>" : syncing ? "Verbindung wird geprüft …" : waiting ? "Du entscheidest: zurücknehmen oder weiter?" : `${bot.name} überlegt …`}</p>`;
+    king.update();
     const acts = g.over ? `<button class="main" data-act="analyse">Partie analysieren</button>${g.moves.length ? '<button data-act="train">Aufs Trainingsbrett</button>' : ""}${g.placement ? "" : '<button data-act="again">Revanche</button>'}${own && !g.saved ? '<button data-act="save">Ergebnis speichern</button>' : ""}<button data-act="bots">Zu den Bots</button>`
       : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${early(g, me) ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
@@ -438,6 +441,7 @@ async function gameView(id) {
   const board = createBoard($(".board"), (f, t, p) => play(f, t, p)), white = () => flipped ? me === "b" : me === "w";
   const lead = leadBar($(".lead"), () => alive);
   const turn = () => g.moves.length % 2 ? "b" : "w";
+  const king = crown({ view, rpc, toast, esc, alive: () => alive, redraw: () => draw(), get: () => g && { fen: positions[shown].fen, me, on: g.status === "active" && !g.rated && !pending && shown === g.moves.length } });
   const canMove = () => g.status === "active" && turn() === me && shown === g.moves.length && !pending;
 
   function accept(n) {
@@ -460,11 +464,11 @@ async function gameView(id) {
   }
   function draw() {
     const p = positions[shown], asWhite = white();
-    board.set(over ? { ...over, white: asWhite, me } : { ...p, white: asWhite, me, movable: canMove(), premove: g.status === "active" && !canMove() && shown === positions.length - 1 });
+    board.set(over ? { ...over, white: asWhite, me } : { ...p, white: asWhite, me, arrows: king.arrows(), movable: canMove(), premove: g.status === "active" && !canMove() && shown === positions.length - 1 });
     const who = (col) => { const n = col === "w" ? "white" : "black", delta = g[n + "_delta"]; return `<div class="name">${esc(g[n + "_name"])} <span class="muted">${g[n + "_now"] ?? ""}</span>${deltaHtml(delta)}${saying(g.says, col === me)}${takenHtml(over ?? p, col)}</div>${g.base_ms ? `<div class="clock" data-c="${col}"></div>` : ""}`; };
     $("#top").innerHTML = who(asWhite ? "b" : "w"); $("#bottom").innerHTML = who(asWhite ? "w" : "b");
     lead((over ?? p).fen, { w: me === "w" ? "Du" : g.white_name, b: me === "b" ? "Du" : g.black_name }, g.status !== "active"); // keine Hilfe waehrend der Partie
-    $("#info").textContent = kind(g);
+    $("#info").textContent = kind(g); king.update();
     const offer = g.draw_offer && g.draw_offer !== me;
     $("#status").innerHTML = g.status !== "active" ? `<p class="result">${resultText()}</p>${g.rematch && !g.rematch.mine && !g.rematch.game_id ? `<p><b>${esc(g[me === "w" ? "black_name" : "white_name"])}</b> möchte Revanche.</p>` : ""}` : `<p>${turn() === me ? "<b>Du bist am Zug.</b>" : "Dein Gegner ist am Zug."}${g.draw_offer === me ? " Remis angeboten." : ""}</p>${offer ? "<p>Dein Gegner bietet Remis an.</p>" : ""}`;
     const back = !g.white || !g.black ? "" : g.rematch?.game_id ? "Zur Revanche" : g.rematch?.mine ? "Revanche angefragt …" : g.rematch ? "Revanche annehmen" : "Revanche";
