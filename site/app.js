@@ -351,14 +351,16 @@ function botView(g = loadBot()) {
 
 // ---------- Lernen ----------
 const findLine = (id) => { for (const o of OPENINGS) { const line = o.lines.find((l) => l.id === id); if (line) return { o, line }; } };
+let lastOpening = ""; // die zuletzt geuebte Eroeffnung bleibt aufgeklappt
 async function learnView() {
   const st = await forPage(rpc("learn_status")), all = OPENINGS.flatMap((o) => o.lines), due = all.filter((l) => st[l.id]?.due);
   const label = (s) => !s ? "Neu" : s.box === 0 ? "Noch einmal üben" : s.due ? "Heute wiederholen" : `Sitzt, wieder am ${new Date(s.at).toLocaleDateString("de-DE", { day: "numeric", month: "numeric" })}`;
   view.innerHTML = `<h1>Eröffnungen lernen</h1>
-    <section class="panel"><p>Lerne eine Variante erst mit Erklärungen, dann aus dem Kopf. Was sitzt, kommt nach 1, 3, 7, 14 und 30 Tagen wieder dran.</p>
+    <section class="panel"><p>Lerne eine Variante erst mit Erklärungen, dann aus dem Kopf. Was sitzt, kommt nach 1, 3, 7, 14 und 30 Tagen wieder dran. ${OPENINGS.length} Eröffnungen, ${all.length} Varianten. Zum Aufklappen antippen.</p>
       ${due.length ? `<button class="main" data-to="#/lernen/${due[0].id}/ueben">${due.length === 1 ? "1 Variante" : `${due.length} Varianten`} wiederholen</button>` : '<p class="muted" style="margin:0">Gerade ist nichts zu wiederholen. Such dir etwas Neues aus.</p>'}</section>
-    ${OPENINGS.map((o) => `<section class="panel"><div class="row" style="padding-top:0"><div class="face" style="--h:${o.color === "w" ? 330 : 205}" aria-hidden="true">${piece(o.icon, o.color)}</div><div class="grow"><h2 style="margin:0">${o.name}</h2><div class="small muted">Du spielst ${o.color === "w" ? "Weiß" : "Schwarz"}, ${o.start}. ${o.lines.filter((l) => st[l.id]?.box > 0).length} von ${o.lines.length} sitzen.</div></div></div><p>${o.text}</p>
-      ${o.lines.map((l) => `<div class="row"><div class="grow"><b>${fmtText(l.name)}</b><div class="small muted">${fmtText(l.text)}</div><div class="small ${st[l.id]?.box > 0 && !st[l.id].due ? "win" : ""}">${label(st[l.id])}</div></div><button data-to="#/lernen/${l.id}" aria-label="${l.name} lernen">Lernen</button><button data-to="#/lernen/${l.id}/ueben" aria-label="${l.name} üben">Üben</button></div>`).join("")}</section>`).join("")}`;
+    ${[["w", "Du spielst Weiß"], ["b", "Du spielst Schwarz"]].map(([c, title]) => `<h2 class="side">${title}</h2><div class="lines">${OPENINGS.filter((o) => o.color === c).map((o) => { const sit = o.lines.filter((l) => st[l.id]?.box > 0).length, now = o.lines.filter((l) => st[l.id]?.due).length;
+      return `<details class="panel opening" data-opening="${o.id}" ${o.id === lastOpening ? "open" : ""}><summary><span class="face" style="--h:${c === "w" ? 330 : 205}" aria-hidden="true">${piece(o.icon, c)}</span><span class="grow"><b>${o.name}</b><span class="small muted">${o.level ? o.level + ", " : ""}${o.start}</span><span class="small ${sit === o.lines.length ? "win" : "muted"}">${sit} von ${o.lines.length} sitzen${now ? `, ${now} heute dran` : ""}</span></span></summary><p>${o.text}</p>
+      ${o.lines.map((l) => `<div class="row"><div class="grow"><b>${fmtText(l.name)}</b><div class="small muted">${fmtText(l.text)}</div><div class="small ${st[l.id]?.box > 0 && !st[l.id].due ? "win" : ""}">${label(st[l.id])}</div></div><button data-to="#/lernen/${l.id}" aria-label="${l.name} lernen">Lernen</button><button data-to="#/lernen/${l.id}/ueben" aria-label="${l.name} üben">Üben</button></div>`).join("")}</details>`; }).join("")}</div>`).join("")}`;
   view.onclick = (e) => { const t = e.target.closest("[data-to]")?.dataset.to; if (t) location.hash = t; };
   leave = () => { view.onclick = null; };
 }
@@ -366,7 +368,7 @@ async function learnView() {
 // Eine Variante durchspielen. drill = aus dem Kopf, sonst mit Erklaerung vor jedem Zug.
 function lessonView(id, drill) {
   const found = findLine(id); if (!found) { location.hash = "#/lernen"; return; }
-  const { o, line } = found, sans = line.moves.map((m) => m.san), positions = replay(sans), me = o.color;
+  lastOpening = found.o.id; const { o, line } = found, sans = line.moves.map((m) => m.san), positions = replay(sans), me = o.color;
   let at = 0, shown = 0, wrong = 0, tries = 0, alive = true, flipped = false, note = "", timer, saved = "";
   view.innerHTML = `<div class="game"><div><div class="player" id="top"></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"></div></div>
     <aside class="panel"><h2>${o.name}: ${fmtText(line.name)}</h2><p class="small muted">${drill ? "Aus dem Kopf" : "Mit Erklärung"}</p><div id="talk" aria-live="polite"></div><div class="moves"></div>${CONTROLS}<div class="btns" id="acts"></div></aside></div>`;

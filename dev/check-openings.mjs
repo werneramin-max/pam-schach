@@ -7,7 +7,8 @@ const { spawn } = await import("node:child_process"), engine = spawn("node", [ne
 let buf = "", wait; engine.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { wait?.(buf.slice(0, i)); buf = buf.slice(i + 1); } });
 const cache = new Map(), evalFen = (fen) => cache.get(fen) ?? new Promise((ok) => { let s, best; wait = (l) => { const m = l.match(/score (cp|mate) (-?\d+)/); if (m) s = m[1] === "cp" ? +m[2] : Math.sign(+m[2]) * 3000; if (l.startsWith("bestmove")) { best = l.split(" ")[1]; const r = { s, best }; cache.set(fen, r); ok(r); } }; engine.stdin.write(`position fen ${fen}\ngo depth 15\n`); });
 engine.stdin.write("uci\n"); let bad = 0, n = 0; const ids = new Set();
-for (const o of OPENINGS) { const book = new Map(); for (const l of o.lines) {
+const [part, parts] = (process.argv[2] ?? "0/1").split("/").map(Number); // z. B. 0/4 prueft das erste Viertel
+for (const o of OPENINGS.filter((_, i) => i % parts === part)) { const book = new Map(); for (const l of o.lines) {
   if (ids.has(l.id)) { bad++; console.log("doppelte id", l.id); } ids.add(l.id);
   const c = new Chess(); let end;
   for (const [i, { san, text }] of l.moves.entries()) {
@@ -19,6 +20,7 @@ for (const o of OPENINGS) { const book = new Map(); for (const l of o.lines) {
     else if (loss > 70) console.log("  Gegnerfehler", l.id, i, san, loss);
   }
   if (l.moves.length % 2 !== (o.color === "w" ? 1 : 0)) { bad++; console.log("endet nicht mit eigenem Zug", l.id); }
+  if (end < -100) { bad++; console.log("SCHLECHTES ENDE", l.id); }
   console.log(l.id, "am Ende fuer dich:", (end / 100).toFixed(2));
 } }
 console.log(n, "Zuege,", bad, "Probleme"); engine.kill(); process.exit(bad ? 1 : 0);
