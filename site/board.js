@@ -60,10 +60,11 @@ export function createBoard(board, onMove) {
     const k = JSON.stringify([st, sel, pre, marks]); if (k === key) return; key = k; redrawn = true;
     const focus = board.contains(document.activeElement) && document.activeElement.dataset.sq;
     let html = "";
+    const by = st.to && c.get(st.to)?.color, foe = !!by && !!st.me && by !== st.me; // letzter Zug kam vom Gegner: rot
     for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
       const file = st.white ? f : 7 - f, rank = st.white ? 8 - r : r + 1, sq = "abcdefgh"[file] + rank, x = at.get(sq);
       const cls = ["sq", (file + rank) % 2 ? "d" : ""];
-      if (sq === st.from || sq === st.to) cls.push("last");
+      if (sq === st.from || sq === st.to) cls.push("last", ...(foe ? ["foe"] : []));
       if (st.hint?.includes(sq)) cls.push("hint");
       if (pre.some((m) => sq === m.from || sq === m.to)) cls.push("pre");
       if (sq === sel) cls.push("sel");

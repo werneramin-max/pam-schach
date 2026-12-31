@@ -10,11 +10,11 @@ import { pushState, pushOn, tell } from "./push.js";
 // Der Raum hat immer gleich viele Tische. Weitere Partien liegen hinter Nummernschildern, alles Uebrige steht unter Freunde.
 const FEN = new Chess().fen(), CHIPS = 4, TILES = 3;
 const face = (name) => "kbnrq"[[...(name ?? "")].reduce((n, c) => n + c.charCodeAt(0), 0) % 5];
-export function still(p, white = true) { // Brett nur zum Ansehen
-  const rows = p.fen.split(" ")[0].split("/").map((r) => r.replace(/\d/g, (n) => " ".repeat(n))), out = [];
+export function still(p, white = true, mine = false) { // Brett nur zum Ansehen
+  const rows = p.fen.split(" ")[0].split("/").map((r) => r.replace(/\d/g, (n) => " ".repeat(n))), out = [], end = p.to && rows[8 - p.to[1]]["abcdefgh".indexOf(p.to[0])], foe = mine && !!end && (end === end.toLowerCase()) === white; // Zug des Gegners: rot
   for (let i = 0; i < 64; i++) {
     const k = white ? i : 63 - i, x = k % 8, y = k >> 3, c = rows[y][x], sq = "abcdefgh"[x] + (8 - y);
-    out.push(`<span class="sq${(x + y) % 2 ? " d" : ""}${sq === p.from || sq === p.to ? " last" : ""}">${c === " " ? "" : piece(c.toLowerCase(), c === c.toLowerCase() ? "b" : "w")}</span>`);
+    out.push(`<span class="sq${(x + y) % 2 ? " d" : ""}${sq === p.from || sq === p.to ? ` last${foe ? " foe" : ""}` : ""}">${c === " " ? "" : piece(c.toLowerCase(), c === c.toLowerCase() ? "b" : "w")}</span>`);
   }
   return `<div class="still" aria-hidden="true">${out.join("")}</div>`;
 }
@@ -108,7 +108,7 @@ export function homeView(ctx, tab = "neu", wish = "") {
   function drawTables() {
     if (!cafe || book || !me) return;
     const t = tables.find((x) => x.id === seat) ?? tables[0], w = live.find((x) => x.id === spot) ?? live[0];
-    put("#own", `<i class="ch">${t ? piece(t.icon, t.white ? "b" : "w") : ""}</i><i class="ch gr b">${piece(RANKS[me.rank][1], "w")}</i><div class="round">${still(t ? shot(t) : { fen: FEN }, t?.white ?? true)}</div>
+    put("#own", `<i class="ch">${t ? piece(t.icon, t.white ? "b" : "w") : ""}</i><i class="ch gr b">${piece(RANKS[me.rank][1], "w")}</i><div class="round">${still(t ? shot(t) : { fen: FEN }, t?.white ?? true, true)}</div>
       <div class="tag"><h2>Deine Partie</h2><p>${t ? `${esc(t.name)}: ${t.turn ? "Du bist am Zug" : "wartet auf den nächsten Zug"}` : "Gerade läuft keine."}</p>${t ? `<button class="main" data-go="${t.href}">Weiterspielen</button><button data-invite="">Neue Partie</button>` : '<button class="main" data-invite="">Partie beginnen</button>'}${chips(tables, t, "seat")}</div>`);
     put("#seen", w ? `<i class="ch">${piece(face(w.name), "w")}</i><i class="ch gr r">${piece(w.level ? BOT_PIECE[w.level - 1] : face(w.opponent), "b")}</i><div class="round">${still(shot({ ...w, watch: true }), shots.get(`${w.id}:${w.ply}:w`) ?? true)}</div><div class="tag slim"><b>${esc(w.name)} gegen ${w.level ? BOTS[w.level - 1].name : esc(w.opponent)}</b><button class="main" data-watch="${w.id}" aria-label="${esc(w.name)} zuschauen">Zuschauen</button>${chips(live, w, "spot")}</div>`
       : `<i class="ch"></i><i class="ch gr r"></i><div class="round"><b class="ser">Zuschauen</b></div><div class="tag slim">Gerade spielt keiner deiner Freunde.</div>`);
@@ -117,7 +117,7 @@ export function homeView(ctx, tab = "neu", wish = "") {
     if (cafe || !me) return;
     const t = tab === "laeuft" ? tables[0] : null, hit = form && !t ? chosen() : null, name = t ? t.name : bot ? BOTS[bot - 1].name : hit?.username ?? (to.value.trim() || "Dein Gegner"), elo = t ? "" : bot ? `etwa ${BOTS[bot - 1].elo}` : hit ? `${hit.elo} Elo` : "";
     const white = t ? t.white : val("color") !== "b", m = val("time").split(",")[0], clock = t || bot || !m ? "" : `${m}:00`;
-    put("#shown", `${still(t ? shot(t) : { fen: FEN }, white)}${t ? `<button class="main" data-go="${t.href}">Weiterspielen</button>` : ""}`);
+    put("#shown", `${still(t ? shot(t) : { fen: FEN }, white, true)}${t ? `<button class="main" data-go="${t.href}">Weiterspielen</button>` : ""}`);
     put("#foe", `<span class="av">${piece(t ? t.icon : bot ? BOT_PIECE[bot - 1] : face(name), white ? "b" : "w")}</span><div class="name">${esc(name)} <span class="muted">${elo}</span></div>${clock ? `<span class="clock">${clock}</span>` : ""}`);
     put("#mine", piece(RANKS[me.rank][1], white ? "w" : "b")); $("#myclock").hidden = !clock; $("#myclock").textContent = clock;
   }
