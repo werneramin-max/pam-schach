@@ -6,8 +6,8 @@ import { style } from "./skin.js";
 import { teamTurn } from "./team.js";
 import { BADGES } from "./stats.js";
 import { pushState, pushOn, tell } from "./push.js";
-// Startseite in beiden Stilen. "Brett zuerst": Brett und Auswahl mit drei Reitern. "Café Pam": ein Raum, dazu das Gaestebuch.
-// Der Raum hat immer gleich viele Tische. Weitere Partien liegen hinter Nummernschildern, alles Uebrige steht im Gaestebuch.
+// Startseite in beiden Stilen. "Brett zuerst": Brett und Auswahl mit drei Reitern. "Café Pam": ein Raum, dazu die Seite Freunde.
+// Der Raum hat immer gleich viele Tische. Weitere Partien liegen hinter Nummernschildern, alles Uebrige steht unter Freunde.
 const FEN = new Chess().fen(), CHIPS = 4, TILES = 3;
 const face = (name) => "kbnrq"[[...(name ?? "")].reduce((n, c) => n + c.charCodeAt(0), 0) % 5];
 export function still(p, white = true) { // Brett nur zum Ansehen
@@ -34,12 +34,11 @@ const bookHtml = `<div class="panel"><h2>Freunde</h2><input id="find" type="sear
   <div class="panel" id="newbies" hidden><h2>Neue Leute einladen</h2><p class="small muted">Ein Konto gibt es nur mit Code. Jeder Code gilt einmal.</p><div id="codes"></div><button id="code">Code erstellen</button></div><div class="panel" id="ranks" hidden><h2>Ränge</h2><p class="small muted">Lege fest, wer neue Leute einladen darf.</p><button data-nav="#/raenge">Ränge verteilen</button></div>`;
 const LOADING = '<p class="muted">Wird geladen …</p>', BOOKS = [["Italienisch", "#c4472f", 92], ["", "#2f6b5a", 80], ["Spanisch", "#e2b98d", 98], ["", "#355a86", 84], ["Damengambit", "#8a3b52", 94], ["", "#d9a08c", 76], ["Französisch", "#2f6b5a", 90]];
 const table = (id, cls, name) => `<section class="tb ${cls}" id="${id}" aria-label="${name}"></section>`;
-const roomHtml = `<div class="room"><div id="alerts"></div>${table("own", "own", "Dein Tisch")}${table("seen", "side", "Tisch zum Zuschauen")}
-  <section class="tb side free" aria-label="Freier Tisch"><i class="ch gr"></i><i class="ch r"></i><div class="round"><b class="ser">Freier<br>Tisch</b></div><button class="tag" data-invite="">Freund einladen</button></section>
-  <aside class="bar"><h2>An der Theke</h2><p>Die Stammgäste spielen immer mit.</p><div class="guests">${LADDER.map(([b, i], n) => `<button data-bot="${i + 1}" aria-label="Gegen ${b.name} spielen, etwa ${b.elo} Elo"><i>${piece(BOT_PIECE[i], n % 2 ? "w" : "b")}</i><span>${b.name}</span><small>${b.elo}</small></button>`).join("")}</div></aside>
-  <div class="shelf"><a class="sh" href="#/lernen"><h2>Bücherregal</h2><p id="due">Eröffnungen lernen</p><div class="books" aria-hidden="true">${BOOKS.map(([t, c, h]) => `<s style="height:${h}%;background:${c}${t === "Spanisch" ? ";color:#2b1a10" : ""}">${t}</s>`).join("")}</div></a>
-  <a class="sh note" href="#/aufgaben"><h2>Rätselheft</h2><p id="today">Aufgaben und Endspiele</p><b class="cta">Aufschlagen</b><i>${piece("q", "w")}</i></a>
-  <a class="sh slate" href="#/rangliste"><h2>Bestenliste</h2><div id="best"></div></a></div></div>
+const roomHtml = `<div class="room"><div id="alerts"></div>${table("own", "own", "Deine Partie")}${table("seen", "side", "Zuschauen")}
+  <section class="tb side free" aria-label="Freund einladen"><i class="ch gr"></i><i class="ch r"></i><div class="round"><b class="ser">Noch<br>frei</b></div><button class="tag" data-invite="">Freund einladen</button></section>
+  <div class="shelf"><a class="sh" href="#/lernen"><h2>Eröffnungen</h2><p id="due">Mit Erklärung lernen</p><div class="books" aria-hidden="true">${BOOKS.map(([t, c, h]) => `<s style="height:${h}%;background:${c}${t === "Spanisch" ? ";color:#2b1a10" : ""}">${t}</s>`).join("")}</div></a>
+  <a class="sh note" href="#/aufgaben"><h2>Aufgaben</h2><p id="today">Taktik und Endspiele</p><b class="cta">Üben</b><i>${piece("q", "w")}</i></a>
+  <a class="sh slate" href="#/rangliste"><h2>Rangliste</h2><div id="best"></div></a></div></div>
   <div class="over" id="invite" role="dialog" aria-modal="true" aria-label="Neue Partie" hidden><div class="panel"><button type="button" class="x" data-shut aria-label="Schließen">✕</button>${formHtml}</div></div>`;
 
 export function homeView(ctx, tab = "neu", wish = "") {
@@ -105,14 +104,14 @@ export function homeView(ctx, tab = "neu", wish = "") {
     rpc(t.watch ? "watch_game" : "get_game", t.watch ? { p_id: t.id } : { p_game: t.id }).then((g) => { if (!g || !alive) return; shots.set(k, position(g.moves)); if (t.watch) shots.set(`${k}:w`, g.friend === "w"); drawTables(); drawStage(); }).catch(() => shots.delete(k));
     return { fen: FEN };
   }
-  const chips = (all, now, attr) => all.length < 2 ? "" : `<div class="chips">${all.slice(0, CHIPS).map((t, i) => `<button data-${attr}="${t.id}" aria-pressed="${t === now}" aria-label="${esc(t.name)}${t.turn ? ", du bist am Zug" : ""}" title="${esc(t.name)}" class="${t.turn ? "turn" : ""}">${i + 1}</button>`).join("")}${all.length > CHIPS ? `<a href="#/laeuft" aria-label="${all.length - CHIPS} weitere im Gästebuch">+${all.length - CHIPS}</a>` : ""}</div>`;
+  const chips = (all, now, attr) => all.length < 2 ? "" : `<div class="chips">${all.slice(0, CHIPS).map((t, i) => `<button data-${attr}="${t.id}" aria-pressed="${t === now}" aria-label="${esc(t.name)}${t.turn ? ", du bist am Zug" : ""}" title="${esc(t.name)}" class="${t.turn ? "turn" : ""}">${i + 1}</button>`).join("")}${all.length > CHIPS ? `<a href="#/laeuft" aria-label="${all.length - CHIPS} weitere unter Freunde">+${all.length - CHIPS}</a>` : ""}</div>`;
   function drawTables() {
     if (!cafe || book || !me) return;
     const t = tables.find((x) => x.id === seat) ?? tables[0], w = live.find((x) => x.id === spot) ?? live[0];
     put("#own", `<i class="ch">${t ? piece(t.icon, t.white ? "b" : "w") : ""}</i><i class="ch gr b">${piece(RANKS[me.rank][1], "w")}</i><div class="round">${still(t ? shot(t) : { fen: FEN }, t?.white ?? true)}</div>
-      <div class="tag"><h2>Dein Tisch</h2><p>${t ? `${esc(t.name)}: ${t.turn ? "Du bist am Zug" : "wartet auf den nächsten Zug"}` : "Gerade ist er frei."}</p>${t ? `<button class="main" data-go="${t.href}">Weiterspielen</button>` : '<button class="main" data-invite="">Partie beginnen</button>'}${chips(tables, t, "seat")}</div>`);
+      <div class="tag"><h2>Deine Partie</h2><p>${t ? `${esc(t.name)}: ${t.turn ? "Du bist am Zug" : "wartet auf den nächsten Zug"}` : "Gerade läuft keine."}</p>${t ? `<button class="main" data-go="${t.href}">Weiterspielen</button><button data-invite="">Neue Partie</button>` : '<button class="main" data-invite="">Partie beginnen</button>'}${chips(tables, t, "seat")}</div>`);
     put("#seen", w ? `<i class="ch">${piece(face(w.name), "w")}</i><i class="ch gr r">${piece(w.level ? BOT_PIECE[w.level - 1] : face(w.opponent), "b")}</i><div class="round">${still(shot({ ...w, watch: true }), shots.get(`${w.id}:${w.ply}:w`) ?? true)}</div><div class="tag slim"><b>${esc(w.name)} gegen ${w.level ? BOTS[w.level - 1].name : esc(w.opponent)}</b><button class="main" data-watch="${w.id}" aria-label="${esc(w.name)} zuschauen">Zuschauen</button>${chips(live, w, "spot")}</div>`
-      : `<i class="ch"></i><i class="ch gr r"></i><div class="round"><b class="ser">Nebentisch</b></div><div class="tag slim">Gerade spielt keiner deiner Freunde.</div>`);
+      : `<i class="ch"></i><i class="ch gr r"></i><div class="round"><b class="ser">Zuschauen</b></div><div class="tag slim">Gerade spielt keiner deiner Freunde.</div>`);
   }
   function drawStage() {
     if (cafe || !me) return;
@@ -195,7 +194,7 @@ export function homeView(ctx, tab = "neu", wish = "") {
   const quiet = () => load().catch((e) => { if (alive && !last) { const el = $("#lists", view); if (el) el.innerHTML = `<p class="loss">${esc(e.message)}</p>`; if (!el || !cafe) toast(e.message); } });
   show(tab); if (wish && cafe && !book) open();
   quiet(); const timer = setInterval(quiet, 5000), stop = passed(quiet);
-  rpc("bot_status").then((s) => { if (!alive) return; stats = s; quiet(); near($("#bots", view), s.elo); near($(".guests", view), s.elo); }).catch(() => {});
+  rpc("bot_status").then((s) => { if (!alive) return; stats = s; quiet(); near($("#bots", view), s.elo); }).catch(() => {});
   rpc("badge_check").then((all) => { const fresh = all.filter((b) => b.fresh && BADGES[b.id]); if (alive && fresh.length) toast(fresh.length > 1 ? `${fresh.length} neue Abzeichen! Schau in deine Statistik.` : `Neues Abzeichen: ${BADGES[fresh[0].id][0]}`); }).catch(() => {});
   if (cafe && !book) {
     rpc("daily_status").then((x) => { if (alive && x.mine === null) $("#today").textContent = "Die Aufgabe des Tages wartet"; }).catch(() => {});

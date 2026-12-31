@@ -52,8 +52,8 @@ function tint() { const c = getComputedStyle($("#nav")).backgroundColor; $("meta
 function nav() {
   const at = location.hash, cafe = style() === "cafe", item = (href, name, icon, re) => `<a href="${href}" ${re.test(at) ? 'aria-current="page"' : ""}><i aria-hidden="true">${piece(icon, "w")}</i>${name}</a>`;
   document.body.classList.toggle("in", !!session); tint();
-  const pages = [item("#/", cafe ? "Tische" : "Spielen", "p", cafe ? /^(#\/)?$|^#\/(bot|team|partie|zuschauen|einladen|duell)/ : /^(#\/)?$|^#\/(bot|team|partie|zuschauen|einladen|duell|laeuft|freunde)/), cafe ? item("#/freunde", "Gästebuch", "n", /^#\/(freunde|laeuft)/) : "",
-    item("#/aufgaben", cafe ? "Rätselheft" : "Aufgaben", "b", /^#\/(aufgaben|coach|training)/), item("#/lernen", cafe ? "Bücherregal" : "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", cafe ? "Bestenliste" : "Rangliste", "k", /^#\/(rangliste|statistik)/)];
+  const pages = [item("#/", "Spielen", "p", cafe ? /^(#\/)?$|^#\/(bot|team|partie|zuschauen|einladen|duell)/ : /^(#\/)?$|^#\/(bot|team|partie|zuschauen|einladen|duell|laeuft|freunde)/), cafe ? item("#/freunde", "Freunde", "n", /^#\/(freunde|laeuft)/) : "",
+    item("#/aufgaben", "Aufgaben", "b", /^#\/(aufgaben|coach|training)/), item("#/lernen", "Eröffnungen", "r", /^#\/lernen/), item("#/rangliste", "Rangliste", "k", /^#\/(rangliste|statistik)/)];
   $("#nav").innerHTML = `<a class="brand" href="#/"><img src="logo-192.png" alt="" width="40" height="40">Pam Schach</a><nav aria-label="Hauptmenü">${session ? pages.join("") : ""}</nav>
     <div class="tools">${session ? `<a id="me" href="#/statistik" title="Deine Statistik">${meHtml()}</a>` : ""}<button id="theme">${document.documentElement.dataset.theme === "dark" ? "Hell" : "Dunkel"}</button>${session ? `<button id="set" ${at === "#/einstellungen" ? 'aria-current="page"' : ""}>Einstellungen</button>` : ""}</div>`;
   $("#theme").onclick = () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("pam-theme", t); nav(); };
