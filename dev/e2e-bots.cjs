@@ -27,7 +27,7 @@ const U = "http://localhost:8080/", out = process.argv[3];
   // Einstufung: kein Coach, zwei Niederlagen ergeben 500
   for (const n of [1, 2]) {
     await p.goto(U + "#/bots"); await p.click("[data-place]"); await p.waitForSelector("text=Einstufung"); assert.equal(await p.locator("[data-act=tip],[data-act=coach],[data-act=back]").count(), 0);
-    if (n === 1) await mv("e2", "e4"); await p.waitForFunction(() => document.querySelectorAll(".moves button").length > 0); await p.click("[data-act=resign]"); await p.waitForSelector(n === 1 ? "text=Eine Partie fehlt noch" : "text=etwa 500 Elo");
+    for (const [f, t] of n === 1 ? [["e2", "e4"], ["d2", "d4"]] : [["a7", "a6"], ["h7", "h6"]]) await mv(f, t); await p.waitForFunction(() => document.querySelectorAll(".moves button").length > 3); await p.click("[data-act=resign]"); await p.waitForSelector(n === 1 ? "text=Eine Partie fehlt noch" : "text=etwa 500 Elo");
   }
   await p.goto(U + "#/"); await p.waitForSelector("text=500 Elo"); await p.goto(U + "#/bots"); await p.waitForSelector("text=Letzte Bot-Partien"); assert.equal(await p.locator("[data-place]").count(), 0); await p.click("[data-old='0']"); await p.waitForSelector("text=Du hast verloren"); console.log("ok Einstufung 500, alte Partie ansehen");
   const m = await br.newContext({ viewport: { width: 390, height: 844 }, storageState: await p.context().storageState() }), mp = await m.newPage(); await mp.goto(U + "#/bots"); await mp.waitForSelector("text=Neue Partie"); assert.equal(await mp.evaluate(() => document.documentElement.scrollWidth), 390); await mp.screenshot({ path: out + "/bots-handy.png" });

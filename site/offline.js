@@ -72,6 +72,7 @@ const WRITES = {
   },
   save_bot_game(g) {
     if (g.p_placement) throw new Error("Die Einstufung lässt sich nur mit Internet speichern."); // daran haengt die Elo
+    if (g.p_score === 0 && (g.p_moves.length + (g.p_color === "w" ? 1 : 0)) >> 1 < 2) return; // abgebrochen, zaehlt nicht
     const s = get("bot_status"); if (s) put("bot_status", { ...s, games: [{ id: g.p_id, level: g.p_level, color: g.p_color, moves: g.p_moves, score: g.p_score, placement: false, rated: false, delta: null, created_at: new Date().toISOString() }, ...s.games] });
   },
   review_save({ p_tasks }) {

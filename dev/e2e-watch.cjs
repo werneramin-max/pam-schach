@@ -14,12 +14,12 @@ const { chromium } = require("./brett.cjs"), assert = require("assert"), U = "ht
   await b.goto(U + "#/bots"); await b.uncheck("#coach"); await b.click("[data-level='3']"); await mv(b, "e2", "e4"); await count(b, 2);
   await watch("Übungspartie"); await count(a, 2); await mv(b, "d2", "d4"); await count(b, 4); await count(a, 4); await a.click("[data-sq=a2]"); assert.equal(await a.locator(".sq.to").count(), 0); await b.click("[data-act=back]"); await count(a, 2);
   const pid = a.url().split("/").pop(); assert.equal(await rpc(c, "watch_game", { p_id: pid }), null); assert.equal((await rpc(c, "friends_live")).games.length, 0);
-  await b.click("[data-act=resign]"); await a.waitForSelector("text=Tilda hat gewonnen"); console.log("ok Übungspartie live, Fremde sehen nichts");
+  await mv(b, "d2", "d4"); await count(b, 4); await b.click("[data-act=resign]"); await a.waitForSelector("text=Tilda hat gewonnen"); console.log("ok Übungspartie live, Fremde sehen nichts");
   await a.goto(U + "#/laeuft"); await a.waitForSelector("text=Laufende Partien"); assert.equal(await a.locator("[data-watch]").count(), 0);
   // Einstufung
-  await b.goto(U + "#/bots"); await b.click("[data-place]"); await mv(b, "e2", "e4"); await count(b, 2); await watch("Einstufung"); await count(a, 2); await b.click("[data-act=resign]"); await a.waitForSelector("text=hat gewonnen"); console.log("ok Einstufung");
+  await b.goto(U + "#/bots"); await b.click("[data-place]"); await mv(b, "e2", "e4"); await count(b, 2); await watch("Einstufung"); await count(a, 2); await mv(b, "d2", "d4"); await count(b, 4); await b.click("[data-act=resign]"); await a.waitForSelector("text=hat gewonnen"); console.log("ok Einstufung");
   // Gewertete Bot-Partie
-  await b.goto(U + "#/bots"); await b.check("[name=mode][value=rated]"); await b.click("[data-level='1']"); await mv(b, "e2", "e4"); await count(b, 2); await watch("Gewertet gegen einen Bot"); await count(a, 2); await b.waitForTimeout(600); await b.click("[data-act=resign]"); await a.waitForSelector("text=Krümel hat gewonnen"); console.log("ok Gewertete Bot-Partie");
+  await b.goto(U + "#/bots"); await b.check("[name=mode][value=rated]"); await b.click("[data-level='1']"); await mv(b, "e2", "e4"); await count(b, 2); await watch("Gewertet gegen einen Bot"); await count(a, 2); await mv(b, "d2", "d4"); await count(b, 4); await b.waitForTimeout(600); await b.click("[data-act=resign]"); await a.waitForSelector("text=Krümel hat gewonnen"); console.log("ok Gewertete Bot-Partie");
   // Duell gegen jemanden, mit dem Wilma nicht befreundet ist, mit Uhr
   const ch = await rpc(b, "create_challenge", { p_to: "Xaver", p_rated: true, p_color: "w", p_minutes: 10, p_inc: 0 }), gid = await rpc(c, "accept_challenge", { p_id: ch });
   await Promise.all([b.goto(U + "#/partie/" + gid), c.goto(U + "#/partie/" + gid)]); await mv(b, "e2", "e4"); await mv(c, "e7", "e5"); await watch("Xaver"); await count(a, 2); await mv(b, "g1", "f3"); await count(a, 3); await a.waitForSelector(".clock.on[data-c=b]"); await a.screenshot({ path: out + "/zuschauen.png" });

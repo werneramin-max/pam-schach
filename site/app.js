@@ -176,6 +176,8 @@ const goTo = (d, shown, len) => d.ply ? +d.ply : d.go === "start" ? 0 : d.go ===
 // ---------- Bots ----------
 const botKey = () => `pam-bot-${session.user.id}`;
 const loadBot = () => { try { return JSON.parse(localStorage.getItem(botKey())); } catch { return null; } };
+// Wer selbst noch keine zwei Zuege gemacht hat, bricht nur ab: Die Partie zaehlt nicht und wird nirgends gespeichert.
+const early = (g, color) => (g.moves.length + (color === "w" ? 1 : 0)) >> 1 < 2;
 const storeBot = (g) => g ? localStorage.setItem(botKey(), JSON.stringify(g)) : localStorage.removeItem(botKey());
 // Gleiche Rechnung wie finish_bot in der Datenbank, nur zur Anzeige. d = bot_status
 const gain = (d, b, s) => Math.max(100 - d.elo, Math.round((d.rated_games < 10 ? 40 : 20) * (s - 1 / (1 + 10 ** ((b.elo - d.elo) / 400)))));
@@ -236,7 +238,7 @@ function botView(g = loadBot()) {
     lead((over ?? positions[shown]).fen, { [me]: "Du", [me === "w" ? "b" : "w"]: bot.name }, g.over || (!g.rated && !g.placement)); // keine Hilfe, solange es um Elo geht
     $("#status").innerHTML = g.over ? `<p class="result">${esc(g.text)}</p>${g.note ? `<p>${esc(g.note)}</p>` : ""}` : `<p>${turn() === me && !syncing ? "<b>Du bist am Zug.</b>" : syncing ? "Verbindung wird geprüft …" : waiting ? "Du entscheidest: zurücknehmen oder weiter?" : `${bot.name} überlegt …`}</p>`;
     const acts = g.over ? `<button class="main" data-act="analyse">Partie analysieren</button>${g.placement ? "" : '<button data-act="again">Revanche</button>'}${own && !g.saved ? '<button data-act="save">Ergebnis speichern</button>' : ""}<button data-act="bots">Zu den Bots</button>`
-      : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${g.rated && g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
+      : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${early(g, me) ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
     const open = g.over ? "ende" : g.coach && !g.rated && !g.placement ? "partie" : ""; // nie, solange es um Elo geht
@@ -275,9 +277,9 @@ function botView(g = loadBot()) {
     if (x && g.over) newElo({ elo: s.elo, delta: x.delta }); else { toast("Diese Partie ist schon beendet."); location.hash = "#/bots"; }
   }
   async function giveUp() {
-    if (g.moves.length > 1 && !confirm("Partie wirklich aufgeben? Das zählt als Niederlage und kostet Elo.")) return;
+    if (!early(g, me) && !confirm("Partie wirklich aufgeben? Das zählt als Niederlage und kostet Elo.")) return;
     turnId++; await queue; if (!alive || g.over) return;
-    try { const r = await rpc("resign_bot", { p_id: g.id }); if (!alive) return; if (r.aborted) location.hash = "#/bots"; else { finish(0, "Aufgabe"); newElo(r); } }
+    try { const r = await rpc("resign_bot", { p_id: g.id }); if (!alive) return; if (r.aborted) { toast("Abgebrochen. Die Partie zählt nicht."); location.hash = "#/bots"; } else { finish(0, "Aufgabe"); newElo(r); } }
     catch (e) { if (alive) { toast(e.message); await resync(); } }
   }
   async function upload() {
@@ -340,7 +342,7 @@ function botView(g = loadBot()) {
     if (d.act === "bots") location.hash === "#/bots" ? route() : (location.hash = "#/bots");
     if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive, { foe: bot.name, save: review(g.id) }); }
     if (d.act === "resign" && g.rated) run(b, giveUp);
-    else if (d.act === "resign") { if (!g.moves.length) { storeBot(null); location.hash = "#/bots"; } else if (confirm("Partie wirklich aufgeben?")) finish(0, "Aufgabe"); } };
+    else if (d.act === "resign") { if (early(g, me)) { g.over = true; turnId++; storeBot(null); if (g.moves.length) rpc("save_bot_game", { p_id: g.id, p_level: g.level, p_color: g.color, p_moves: g.moves, p_score: 0, p_placement: !!g.placement }).catch(() => {}); toast("Abgebrochen. Die Partie zählt nicht."); location.hash = "#/bots"; } else if (confirm("Partie wirklich aufgeben?")) finish(0, "Aufgabe"); } };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys);
   leave = () => { alive = false; hush(); board.destroy(); removeEventListener("keydown", keys); };
@@ -460,7 +462,7 @@ async function gameView(id) {
     const offer = g.draw_offer && g.draw_offer !== me;
     $("#status").innerHTML = g.status !== "active" ? `<p class="result">${resultText()}</p>${g.rematch && !g.rematch.mine && !g.rematch.game_id ? `<p><b>${esc(g[me === "w" ? "black_name" : "white_name"])}</b> möchte Revanche.</p>` : ""}` : `<p>${turn() === me ? "<b>Du bist am Zug.</b>" : "Dein Gegner ist am Zug."}${g.draw_offer === me ? " Remis angeboten." : ""}</p>${offer ? "<p>Dein Gegner bietet Remis an.</p>" : ""}`;
     const back = !g.white || !g.black ? "" : g.rematch?.game_id ? "Zur Revanche" : g.rematch?.mine ? "Revanche angefragt …" : g.rematch ? "Revanche annehmen" : "Revanche";
-    const acts = g.status !== "active" ? `${back ? `<button data-act="rematch" class="${g.rematch && !g.rematch.mine ? "main" : ""}" ${g.rematch?.mine && !g.rematch.game_id ? "disabled" : ""}>${back}</button>` : ""}${g.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `${offer ? '<button class="main" data-act="accept_draw">Remis annehmen</button><button data-act="decline_draw">Ablehnen</button>' : `<button data-act="offer_draw" ${g.draw_offer === me ? "disabled" : ""}>Remis anbieten</button>`}<button data-act="resign">${g.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
+    const acts = g.status !== "active" ? `${back ? `<button data-act="rematch" class="${g.rematch && !g.rematch.mine ? "main" : ""}" ${g.rematch?.mine && !g.rematch.game_id ? "disabled" : ""}>${back}</button>` : ""}${g.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `${offer ? '<button class="main" data-act="accept_draw">Remis annehmen</button><button data-act="decline_draw">Ablehnen</button>' : `<button data-act="offer_draw" ${g.draw_offer === me ? "disabled" : ""}>Remis anbieten</button>`}<button data-act="resign">${early(g, me) ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
     if (!hush && g.status !== "active" && g.moves.length > 1) hush = gameTalk(id, () => ({ moves: g.moves, positions, shown, me, over: true, info: `Gegner: ${g[me === "w" ? "black_name" : "white_name"]}. ${resultText()}` })); // erst nach dem Ende
@@ -512,7 +514,7 @@ async function gameView(id) {
     if (d.ply || d.go) go(goTo(d, shown, g.moves.length));
     if (d.act === "home") location.hash = "#/";
     else if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), g.moves, me, (x) => { over = x; draw(); }, () => alive, { foe: g[me === "w" ? "black_name" : "white_name"], save: review(id) }); }
-    else if (d.act && (d.act !== "resign" || g.moves.length < 2 || confirm("Partie wirklich aufgeben?"))) run(b, () => act(d.act)); };
+    else if (d.act && (d.act !== "resign" || early(g, me) || confirm("Partie wirklich aufgeben?"))) run(b, () => act(d.act)); };
   const t1 = setInterval(tick, 100), t2 = setInterval(() => { if (!g || g.status === "active" || (!document.hidden && Date.now() + offset - Date.parse(g.finished_at) < 9e5)) refresh(); }, 2000); // danach noch 15 Minuten fuer Revanche und Reaktionen
   const ch = sb.channel(`game-${id}`).on("postgres_changes", { event: "UPDATE", schema: "public", table: "games", filter: `id=eq.${id}` }, refresh).subscribe();
   leave = () => { alive = false; hush?.(); clearInterval(t1); clearInterval(t2); sb.removeChannel(ch); board.destroy(); removeEventListener("keydown", keys); };

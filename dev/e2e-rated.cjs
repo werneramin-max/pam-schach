@@ -28,7 +28,7 @@ const U = "http://localhost:8080/", out = process.argv[3], codes = process.argv[
   await p.click("[data-act=resign]"); await p.waitForSelector("text=Deine Elo: 764 (−36)"); await p.screenshot({ path: out + "/gewertet-ende.png" }); console.log("ok Aufgeben kostet 36");
   // Neuer Bot (Viola, 1350) zaehlt mit seiner Elo, unbekannte Nummern nicht
   for (const l of [0, 18, null]) assert.match((await rpc(q, "start_rated_bot", { p_level: l, p_color: "w" })).data.message, /gibt es nicht/);
-  const vio = (await rpc(q, "start_rated_bot", { p_level: 17, p_color: "w" })).data; assert.equal(await move(q, vio, 0, "e2", "e4"), null); assert.equal(await move(q, vio, 1, "e7", "e5"), null); assert.equal((await rpc(q, "resign_bot", { p_id: vio })).data.elo, 798); console.log("ok neuer Bot gewertet");
+  const vio = (await rpc(q, "start_rated_bot", { p_level: 17, p_color: "w" })).data; assert.equal(await move(q, vio, 0, "e2", "e4"), null); assert.equal(await move(q, vio, 1, "e7", "e5"), null); assert.equal(await move(q, vio, 2, "d2", "d4"), null); assert.equal((await rpc(q, "resign_bot", { p_id: vio })).data.elo, 798); console.log("ok neuer Bot gewertet");
   // Sieg durch Schaefermatt, letzter Zug in der App
   const id = (await rpc(p, "start_rated_bot", { p_level: 1, p_color: "w" })).data; let n = 0;
   for (const [f, t] of [["e2", "e4"], ["e7", "e5"], ["d1", "h5"], ["b8", "c6"], ["f1", "c4"], ["g8", "f6"]]) assert.equal(await move(p, id, n++, f, t), null);

@@ -7,6 +7,7 @@ import { sayHtml, saying, sayClick } from "./say.js";
 // Zu zweit gegen einen Bot: a und b ziehen abwechselnd fuer dieselbe Farbe. Die Partie liegt auf dem Server, ohne Elo.
 // Den Zug des Bots rechnet der Browser, der gerade gezogen hat. Meldet er sich nicht, springt nach acht Sekunden der andere ein.
 export const teamTurn = (t) => (t.moves.length % 2 === 0) !== (t.color === "w") ? "bot" : (t.moves.length >> 1) % 2 ? "b" : "a";
+const early = (t) => ((t.moves.length + (t.color === "w" ? 1 : 0) >> 1) + (t.me === "a" ? 1 : 0)) >> 1 < 2; // selbst noch keine zwei Zuege: Abbruch statt Aufgabe
 export async function teamView(ctx, id) {
   const { view, rpc, sb, toast, run, esc, REASONS, CONTROLS, drawMoves, replay, goTo } = ctx, $ = (s) => view.querySelector(s), get = () => rpc("team_get", { p_id: id });
   let t = await get(), positions = [], shown = 0, flipped = false, alive = true, busy = false, pending = false, thinking = false, offset = 0, over = null;
@@ -23,7 +24,7 @@ export async function teamView(ctx, id) {
     $("#top").innerHTML = row(white ? "b" : "w"); $("#bottom").innerHTML = row(white ? "w" : "b");
     lead((over ?? positions[shown]).fen, { [t.color]: "Ihr", [foe]: bot.name }, end);
     $("#status").innerHTML = end ? `<p class="result">${t.score === 1 ? "Ihr habt gewonnen" : t.score ? "Remis" : "Ihr habt verloren"}: ${REASONS[t.reason] ?? ""}</p>` : `<p>${who === t.me ? "<b>Du bist am Zug.</b>" : who === "bot" ? `${bot.name} überlegt …` : `<b>${esc(mate)}</b> ist am Zug.`}</p>`;
-    const acts = end ? `${t.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `<button data-act="quit">${t.moves.length < 2 ? "Abbrechen" : "Aufgeben"}</button>`;
+    const acts = end ? `${t.moves.length > 1 ? '<button class="main" data-act="analyse">Partie analysieren</button>' : ""}<button data-act="home">Zur Startseite</button>` : `<button data-act="quit">${early(t) ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(t.moves, shown);
   }
@@ -62,7 +63,7 @@ export async function teamView(ctx, id) {
     if (d.ply || d.go) go(goTo(d, shown, t.moves.length));
     if (d.act === "home") location.hash = "#/";
     if (d.act === "analyse") { b.disabled = true; showAnalysis($("#analysis"), t.moves, t.color, (x) => { over = x; draw(); }, () => alive, { we: true, foe: bot.name }); }
-    if (d.act === "quit" && (t.moves.length < 2 || confirm("Partie für euch beide aufgeben?"))) run(b, async () => { const early = t.moves.length < 2; await rpc("team_quit", { p_id: id }); if (early) location.hash = "#/"; else await refresh(); }); };
+    if (d.act === "quit" && (early(t) || confirm("Partie für euch beide aufgeben?"))) run(b, async () => { const gone = early(t); await rpc("team_quit", { p_id: id }); if (gone) location.hash = "#/"; else await refresh(); }); };
   const keys = (e) => { if (e.key === "ArrowLeft") go(shown - 1); if (e.key === "ArrowRight") go(shown + 1); };
   addEventListener("keydown", keys); let n = 0; const timer = setInterval(() => { if (!document.hidden && (t.score === null || n++ < 200)) refresh(); }, 1500);
   accept(t);
