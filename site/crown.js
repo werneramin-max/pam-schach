@@ -23,6 +23,9 @@ export function crown({ view, rpc, get, redraw, alive, toast, esc }) {
       redraw();
     } catch (x) { if (alive()) toast(x.message); } finally { busy = false; btn.classList.remove("busy"); }
   };
+  // Strg+K (am Mac auch Cmd+K) wirkt wie der Knopf. Ohne sichtbaren Knopf bleibt die Taste dem Browser.
+  const keys = (e) => { if (!alive()) return removeEventListener("keydown", keys); if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k" || btn.hidden) return; e.preventDefault(); if (!e.repeat) btn.click(); };
+  addEventListener("keydown", keys);
   rpc("home").then((d) => { king = d.me.rank === 3; if (alive()) update(); }).catch(() => {});
   return { update, arrows: () => fresh()?.arrows ?? null };
 }
