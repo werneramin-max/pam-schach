@@ -36,18 +36,22 @@ export async function planView({ view, toast, here }, st, save) {
   const all = await loadPlans(); if (!here()) return () => {}; const $ = (s) => view.querySelector(s);
   view.innerHTML = `<div class="game"><div><div class="player" id="top"><div class="name">Gegner</div></div><div class="board" role="group" aria-label="Schachbrett"></div><div class="player" id="bottom"><div class="name">Du</div></div></div>
     <aside class="panel"><h2>Pläne finden</h2><p class="small muted" id="count"></p><div class="talk" id="talk" aria-live="polite"></div><div class="foes ideas" id="ideas" role="group" aria-label="Ideen"></div><div class="btns" id="acts"></div><details><summary>Vier Fragen vor jedem Zug</summary>${QUESTIONS}</details></aside></div>`;
-  const board = createBoard($(".board"), mine), done = (t) => st[t.id]?.box > 0; let t, fen, shown, arrows, hint, state, helped, note, options, wrong, tries, last = "", alive = true, turn = 0;
+  const board = createBoard($(".board"), mine), done = (t) => st[t.id]?.box > 0; let t, fen, shown, arrows, hint, state, helped, note, options, wrong, tries, replay, last = "", alive = true, turn = 0;
   const me = () => t.fen.split(" ")[1];
   function draw() {
     board.set({ fen, ...shown, white: me() === "w", me: me(), movable: state === "move", arrows, hint });
     $("#count").textContent = `${all.filter(done).length} von ${all.length} ohne Hilfe geschafft. Hier gibt es nichts zu schlagen, nur gute Aufbauzüge.`; $("#talk").innerHTML = note;
     $("#ideas").hidden = state !== "idea"; $("#ideas").innerHTML = state === "idea" ? options.map((k) => `<button data-k="${k}" ${wrong.has(k) ? "disabled" : ""}>${name(k)}</button>`).join("") : "";
-    $("#acts").innerHTML = state === "done" ? '<button class="main" data-act="next">Nächste Stellung</button><button data-act="train">Aufs Trainingsbrett</button><button data-act="list">Zur Übersicht</button>' : state === "wait" ? "" : '<button data-act="tip">Tipp</button><button data-act="solve">Lösung zeigen</button><button data-act="list">Zur Übersicht</button>';
+    $("#acts").innerHTML = state === "done" ? '<button class="main" data-act="next">Nächste Stellung</button><button data-act="again">Von vorn</button><button data-act="train">Aufs Trainingsbrett</button><button data-act="list">Zur Übersicht</button>' : state === "wait" ? "" : '<button data-act="tip">Tipp</button><button data-act="solve">Lösung zeigen</button>' + (state === "move" || wrong.size || hint ? '<button data-act="again">Von vorn</button>' : "") + '<button data-act="list">Zur Übersicht</button>';
   }
   function next() {
-    const fresh = all.filter((x) => !done(x) && x.id !== last), due = all.filter((x) => st[x.id]?.due && x.id !== last), from = fresh.length ? fresh : due.length ? due : all.filter((x) => x.id !== last); t = from[Math.floor(Math.random() * from.length)]; last = t.id; turn++;
+    const fresh = all.filter((x) => !done(x) && x.id !== last), due = all.filter((x) => st[x.id]?.due && x.id !== last), from = fresh.length ? fresh : due.length ? due : all.filter((x) => x.id !== last); t = from[Math.floor(Math.random() * from.length)]; last = t.id;
     const ideas = new Set(t.good.flatMap((m) => reasons(t.fen, m).map((r) => r.k))), near = mix(Object.keys(t.not).filter((k) => !ideas.has(k))), rest = mix(Object.keys(IDEAS).filter((k) => !ideas.has(k) && !near.includes(k) && !["walk", "trade"].includes(k)));
-    options = mix([t.idea, ...[...near, ...rest].slice(0, 3)]); fen = t.fen; shown = t.from ? { from: t.from.slice(0, 2), to: t.from.slice(2, 4) } : {}; arrows = hint = null; wrong = new Set(); tries = 0; helped = false; state = "idea";
+    options = mix([t.idea, ...[...near, ...rest].slice(0, 3)]); helped = replay = false; start();
+  }
+  function again() { if (state === "done") { replay = true; helped = false; } start(); } // nach dem Ende nur noch zur Uebung
+  function start() {
+    turn++; fen = t.fen; shown = t.from ? { from: t.from.slice(0, 2), to: t.from.slice(2, 4) } : {}; arrows = hint = null; wrong = new Set(); tries = 0; state = "idea";
     note = `<b>Du spielst ${me() === "w" ? "Weiß" : "Schwarz"} und bist am Zug.</b><br>Es droht nichts und es gibt nichts zu gewinnen. Was ist hier dein Plan?`; draw();
   }
   function choose(k) {
@@ -57,7 +61,7 @@ export async function planView({ view, toast, here }, st, save) {
   async function finish(m, text) {
     const c = new Chess(t.fen), x = c.move(uci(m)), why = reasons(t.fen, m), others = t.good.filter((y) => y !== m).map((y) => [y, reasons(t.fen, y)[0]]).filter(([, r]) => r).slice(0, 2), line = new Chess(t.fen);
     fen = c.fen(); shown = { from: x.from, to: x.to }; arrows = hint = null; state = "done";
-    note = `<p class="result">${text}</p><p><b>${say(t.fen, m)}</b><br>${why.length ? why.slice(0, 2).map((r) => esc(r.text)).join(" ") : "Der Computer findet den Zug gut. Einen einzelnen klaren Grund sehe ich aber nicht."}</p>${others.length ? `<p><b>Auch gut</b></p>${others.map(([y, r]) => `<p>${say(t.fen, y)}: ${esc(r.text)}</p>`).join("")}` : ""}<p class="small muted">${m === t.best ? "So könnte es weitergehen" : "Der Computer würde so spielen"}: ${t.pv.slice(0, 4).map((y) => esc(fmt(line.move(uci(y)).san))).join(", ")}.</p><p class="small"><b>Merk dir:</b> ${rule(t.idea)}</p>`; draw();
+    note = `<p class="result">${text}</p><p><b>${say(t.fen, m)}</b><br>${why.length ? why.slice(0, 2).map((r) => esc(r.text)).join(" ") : "Der Computer findet den Zug gut. Einen einzelnen klaren Grund sehe ich aber nicht."}</p>${others.length ? `<p><b>Auch gut</b></p>${others.map(([y, r]) => `<p>${say(t.fen, y)}: ${esc(r.text)}</p>`).join("")}` : ""}<p class="small muted">${m === t.best ? "So könnte es weitergehen" : "Der Computer würde so spielen"}: ${t.pv.slice(0, 4).map((y) => esc(fmt(line.move(uci(y)).san))).join(", ")}.</p><p class="small"><b>Merk dir:</b> ${rule(t.idea)}</p>${replay ? '<p class="small muted">Beim Wiederholen ändert sich dein Ergebnis nicht.</p>' : ""}`; draw(); if (replay) return;
     const ok = !helped, id = t.id; try { await save(id, ok); st[id] = { box: ok ? 1 : 0 }; if (alive && t.id === id) draw(); } catch (e) { toast(e.message); }
   }
   async function mine(from, to, promotion) {
@@ -77,7 +81,7 @@ export async function planView({ view, toast, here }, st, save) {
     draw();
   }
   $("aside").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const a = b.dataset.act; if (b.dataset.k && state === "idea") choose(b.dataset.k);
-    if (a === "next") next(); if (a === "list") location.hash = "#/aufgaben"; if (a === "tip") tip(); if (a === "solve") { helped = true; turn++; finish(t.best, `Die Idee: ${name(t.idea)}`); }
+    if (a === "next") next(); if (a === "again") again(); if (a === "list") location.hash = "#/aufgaben"; if (a === "tip") tip(); if (a === "solve") { helped = true; turn++; finish(t.best, `Die Idee: ${name(t.idea)}`); }
     if (a === "train") location.hash = `#/training/link/${encodeURIComponent(t.fen)}//0`; };
   next(); return () => { alive = false; board.destroy(); };
 }
