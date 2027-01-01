@@ -4,6 +4,7 @@ import { createBoard, NAMES } from "./board.js";
 import { piece } from "./pieces.js";
 import { analyse } from "./engine.js";
 import { judge, whyGood } from "./coach.js";
+import { plan, moreButton } from "./plans.js";
 import { BOTS, LADDER, botMove } from "./bots.js";
 import { OPENINGS } from "./openings.js";
 import { ENDGAMES } from "./tasks.js";
@@ -138,6 +139,10 @@ export async function trainingView(ctx, args) {
       }
     } catch (e) { if (now()) toast(e.message); }
   }
+  async function idea() {
+    const f = fen(); if (locked()) return toast(LOCK[locked()] || "Einen Moment noch.");
+    const r = await plan(f, () => alive && !edit && fen() === f); if (!r || !alive || edit || fen() !== f) return; threat = { fen: f, html: `${r.html}${r.more ? moreButton : ""}`, more: r.more }; draw(true);
+  }
   async function danger() { // Was wuerde der Gegner tun, wenn man jetzt nichts macht?
     const f = fen(), c = new Chess(f); if (locked()) return toast(LOCK[locked()] || "Einen Moment noch.");
     if (c.inCheck()) { threat = { fen: f, html: `<b>${SIDE[c.turn()]} steht im Schach.</b> Darum musst du dich zuerst kümmern.` }; return draw(true); }
@@ -154,7 +159,7 @@ export async function trainingView(ctx, args) {
     const name = s.start === START ? nameOf(positions, s.shown) : ""; $("#named").textContent = [s.title, name !== s.title && name].filter(Boolean).join(". ") || "Zieh einfach los. Hier zählt nichts.";
     $("#status").innerHTML = `<p>${end ? `<b>${end}</b>` : thinking ? `${bot.name} überlegt …` : s.side === "x" ? `<b>${SIDE[mover()]} ist am Zug.</b>` : mine() ? "<b>Du bist am Zug.</b>" : `${bot.name} ist am Zug.`}</p>`;
     const base = s.start.split(" "), off = base[1] === "b" ? 1 : 0; drawMoves(s.moves, s.shown, off, +base[5] || 1);
-    const acts = `${!mine() && !thinking && !end ? '<button class="main" data-act="reply">Computer ziehen lassen</button>' : ""}${s.shown ? '<button data-act="back">Zug zurücknehmen</button>' : ""}${end ? "" : '<button data-act="threat">Was droht?</button>'}${len() > s.mark ? `<button data-act="again">Noch einmal ab ${s.mark ? "Startpunkt" : "Anfang"}</button>` : ""}${s.shown !== s.mark ? '<button data-act="mark">Startpunkt hier setzen</button>' : ""}${s.old ? '<button data-act="old">Vorige Zugfolge zurückholen</button>' : ""}`;
+    const acts = `${!mine() && !thinking && !end ? '<button class="main" data-act="reply">Computer ziehen lassen</button>' : ""}${s.shown ? '<button data-act="back">Zug zurücknehmen</button>' : ""}${end ? "" : '<button data-act="threat">Was droht?</button><button data-act="plan">Plan</button>'}${len() > s.mark ? `<button data-act="again">Noch einmal ab ${s.mark ? "Startpunkt" : "Anfang"}</button>` : ""}${s.shown !== s.mark ? '<button data-act="mark">Startpunkt hier setzen</button>' : ""}${s.old ? '<button data-act="old">Vorige Zugfolge zurückholen</button>' : ""}`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     for (const r of view.querySelectorAll("[name=side]")) r.checked = r.value === s.side; $("#foe").hidden = s.side === "x"; $("[name=level]").value = s.level; for (const k of ["book", "bar", "best", "check", "hints"]) $(`[name=${k}]`).checked = s[k];
     const k = JSON.stringify([fen(), s.shown, s.side, s.best, s.check, s.bar, s.hints, locked(), thinking]); if (force || k !== last) { last = k; $("#talk").innerHTML = ""; advise(); }
@@ -195,6 +200,8 @@ export async function trainingView(ctx, args) {
     if (a === "reply") { paused = false; think(); if (locked() && LOCK[locked()]) toast(LOCK[locked()]); }
     if (a === "back") back();
     if (a === "threat") run(b, danger);
+    if (a === "plan") run(b, idea);
+    if (a === "more" && threat?.more) { threat = { fen: threat.fen, ...threat.more }; draw(true); }
     if (a === "mark") { s.mark = s.shown; keep(); draw(); toast("Startpunkt gesetzt. Von hier kannst du beliebig oft neu anfangen."); }
     if (a === "again") { remember(); turn++; s.moves = s.moves.slice(0, s.mark); positions = positions.slice(0, s.mark + 1); s.shown = s.mark; threat = null; paused = false; keep(); draw(); think(); }
     if (a === "old") { const o = s.old; remember(); const now = s.old; set(o, { title: o.title, at: o.shown, mark: o.mark, first: true }); s.old = now; keep(); draw(); }

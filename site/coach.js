@@ -2,6 +2,7 @@ import { Chess } from "./vendor/chess.js";
 import { analyse } from "./engine.js";
 import { value } from "./bots.js";
 import { fmt } from "./notation.js";
+import { reasons } from "./plan.js";
 const WORTH = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 const NOUN = { p: ["Bauer", "Bauern"], n: ["Springer", "Springer"], b: ["Läufer", "Läufer"], r: ["Turm", "Turm"], q: ["Dame", "Dame"], k: ["König", "König"] };
 const dein = (t) => `${t === "q" ? "Deine" : "Dein"} ${NOUN[t][0]}`, deinen = (t) => `${t === "q" ? "deine" : "deinen"} ${NOUN[t][1]}`, den = (t) => `${t === "q" ? "die" : "den"} ${NOUN[t][1]}`;
@@ -14,7 +15,7 @@ export const standing = (p) => p > 93 ? "Du stehst auf Gewinn" : p > 72 ? "Du st
 
 function material(c, color) { let s = 0; for (const row of c.board()) for (const x of row) if (x && x.type !== "k") s += (x.color === color ? 1 : -1) * WORTH[x.type]; return s; }
 // Materialgewinn der ziehenden Seite, gezaehlt bis der Schlagabtausch vorbei ist
-function gain(fen, pv) {
+export function gain(fen, pv) {
   const c = new Chess(fen), me = c.turn(), before = material(c, me);
   for (const [i, m] of pv.entries()) { const x = uci(c, m); if (i >= 5 && !x.captured) { c.undo(); break; } if (i > 10) break; }
   return material(c, me) - before;
@@ -46,10 +47,11 @@ export function whyGood(fen, line) {
   if (two.length && safe) return `Du greifst ${den(two[0].type)} auf ${two[0].square} an, und der Gegner muss reagieren.`;
   if (m.san.includes("+")) return "Du gibst Schach, und der Gegner muss sofort reagieren.";
   const no = +fen.split(" ")[5];
-  if ("nb".includes(m.piece) && m.from[1] === (me === "w" ? "1" : "8") && no < 16) return `${dein(m.piece)} stand noch auf dem Startfeld. Bring erst alle Figuren ins Spiel, dann greifst du an.`;
-  if (m.piece === "p" && /^[c-f][45]$/.test(m.to) && no < 16) return "Der Bauer kämpft um die Mitte des Bretts. Wer die Mitte hat, hat mehr Platz für seine Figuren.";
+  if ("nb".includes(m.piece) && m.from[1] === (me === "w" ? "1" : "8") && no < 9) return `${dein(m.piece)} stand noch auf dem Startfeld. Bring erst alle Figuren ins Spiel, dann greifst du an.`;
+  if (m.piece === "p" && /^[c-f][45]$/.test(m.to) && no < 9) return "Der Bauer kämpft um die Mitte des Bretts. Wer die Mitte hat, hat mehr Platz für seine Figuren.";
+  const why = reasons(fen, line.move); if (why.length) return why.slice(0, 2).map((x) => x.text).join(" ");
   const f = follow(fen, line.pv);
-  return `Das ist ein ruhiger Zug ohne direkte Drohung.${f.length ? ` Der Computer erwartet danach: ${f.join(", dann ")}.` : ""}`;
+  return `Das ist ein ruhiger Zug. Einen einzelnen klaren Grund sehe ich nicht.${f.length ? ` Der Computer erwartet danach: ${f.join(", dann ")}.` : ""}`;
 }
 // Was ist am gespielten Zug schlecht? m = Zug, fen = davor, c = Stellung danach
 function whyBad(fen, m, c, reply, best) {

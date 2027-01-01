@@ -18,6 +18,7 @@ import { sayHtml, saying, sayClick } from "./say.js";
 import { startPush, pushOff, tell } from "./push.js";
 import { teamView } from "./team.js";
 import { crown } from "./crown.js";
+import { plan, moreButton } from "./plans.js";
 import { statsView } from "./stats.js";
 import { rpc, offline, startSession, savedSession, keepLoaded } from "./offline.js";
 import { tasksView, taskView, endgameView } from "./tasks.js";
@@ -242,7 +243,7 @@ function botView(g = loadBot()) {
     $("#status").innerHTML = g.over ? `<p class="result">${esc(g.text)}</p>${g.note ? `<p>${esc(g.note)}</p>` : ""}` : `<p>${turn() === me && !syncing ? "<b>Du bist am Zug.</b>" : syncing ? "Verbindung wird geprüft …" : waiting ? "Du entscheidest: zurücknehmen oder weiter?" : `${bot.name} überlegt …`}</p>`;
     king.update();
     const acts = g.over ? `<button class="main" data-act="analyse">Partie analysieren</button>${g.moves.length ? '<button data-act="train">Aufs Trainingsbrett</button>' : ""}${g.placement ? "" : '<button data-act="again">Revanche</button>'}${own && !g.saved ? '<button data-act="save">Ergebnis speichern</button>' : ""}<button data-act="bots">Zu den Bots</button>`
-      : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${early(g, me) ? "Abbrechen" : "Aufgeben"}</button>`;
+      : `${g.placement || g.rated ? "" : `${g.coach ? '<button class="main" data-act="tip">Tipp</button><button data-act="plan">Plan</button>' : ""}<button data-act="back" ${g.moves.length > (me === "w" ? 0 : 1) ? "" : "disabled"}>Zurücknehmen</button><button data-act="coach">Coach ${g.coach ? "aus" : "an"}</button>`}<button data-act="resign">${early(g, me) ? "Abbrechen" : "Aufgeben"}</button>`;
     if ($("#acts").dataset.k !== acts) { $("#acts").innerHTML = acts; $("#acts").dataset.k = acts; }
     drawMoves(g.moves, shown);
     const open = g.over ? "ende" : g.coach && !g.rated && !g.placement ? "partie" : ""; // nie, solange es um Elo geht
@@ -329,6 +330,11 @@ function botView(g = loadBot()) {
     else { hint = [from, to]; const c = new Chess(last()); talk(`<b>Coach:</b> ${esc(fmt(c.move({ from, to, promotion: l.move[4] }).san))}. ${esc(whyGood(last(), l))}`); }
     draw();
   }
+  let more = null;
+  async function idea() { // Plan fuer ruhige Stellungen: erst die Idee, auf Wunsch die Zuege
+    if (turn() !== me || g.over) return; const id = turnId, f = last(); shown = g.moves.length; talk('<span class="muted">Ich sehe mir die Stellung an …</span>'); draw();
+    const r = await plan(f, () => alive && id === turnId); if (!alive || id !== turnId) return; if (!r) return talk(""); more = r.more; talk(`${r.html}${more ? moreButton : ""}`); draw();
+  }
   function back() { do g.moves.pop(); while (g.moves.length && turn() !== me); positions = positions.slice(0, g.moves.length + 1); shown = g.moves.length; hint = null; talk(""); save(); draw(); think(); }
   const go = (n) => { over = null; shown = Math.max(0, Math.min(g.moves.length, n)); draw(); };
   view.onclick = null;
@@ -337,6 +343,8 @@ function botView(g = loadBot()) {
     if (d.ply || d.go) go(goTo(d, shown, g.moves.length));
     if (d.act === "train") toTraining(g.moves, shown);
     if (d.act === "tip") run(b, tip);
+    if (d.act === "plan") run(b, idea);
+    if (d.act === "more" && more) { talk(more.html); arrows = more.arrows; more = null; draw(); }
     if (d.act === "back") back();
     if (d.act === "go") { talk(""); draw(); think(); }
     if (d.act === "coach") { g.coach = !g.coach; talk(""); hint = null; save(); draw(); think(); }

@@ -31,6 +31,10 @@ Gewertete Bot-Partien liegen in der Tabelle `bot_live`. Die Funktion `move` prü
 
 Die Aufgabe des Tages berechnet `daily()` in `site/tasks.js` aus dem Datum. Wer die Aufgabenliste ändert, ändert damit auch die Aufgabe von heute. „Aus deinen Fehlern“ füllt sich beim Analysieren beendeter Partien. Rätsel auf Zeit und Genauigkeit meldet der Browser, sie zählen nicht für die Elo.
 
+## Pläne finden
+
+`site/plan.js` liest eine ruhige Stellung und begründet einen Zug (offene Linie, schwacher Bauer, schlecht stehende Figur …). Jede Aussage wird auf dem Brett nachgeprüft. Daraus bauen `site/plans.js` die Übung und den Knopf „Plan“ (nur in Übungspartien mit Coach und auf dem Trainingsbrett) und `site/coach.js` seine Erklärungen. Die Stellungen in `site/plans.json` erzeugt `node dev/make-plans.mjs <Sekunden> <Datei>`, `node dev/pack-plans.mjs <Höchstzahl je Idee> <Dateien…>` prüft und mischt sie. Test: `node dev/e2e-plan.cjs <Einladungscode> <Bilderordner>`.
+
 ## Benachrichtigungen
 
 Das Schlüsselpaar für Web Push erzeugt die Funktion `move` beim ersten Einschalten selbst und legt es in `push_keys` ab. Es gehört nicht ins Repo. Zugestellt wird nur über Google, Apple, Mozilla und Microsoft (Regel `push_host`). Wer die App gerade offen hat, bekommt keine Meldung. Auf dem iPhone geht es nur mit der App auf dem Home-Bildschirm.
